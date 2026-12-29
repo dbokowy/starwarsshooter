@@ -1,0 +1,8 @@
+﻿A-wing
+Published on Sketchfab by StarWars-Universe (https://sketchfab.com/SWU).
+Original model: André Müller, as credited by the publisher.
+Source: https://sketchfab.com/3d-models/a-wing-b13126de57c44f5388e80b411f47078e
+License: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+The downloaded GLB is unchanged. The game positions and scales the model and merges compatible mesh parts at runtime for performance.
+Noncommercial use only. Adaptations must be shared under the same license, subject to the license terms.

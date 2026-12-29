@@ -1,0 +1,6 @@
+﻿Low Poly Imperial Star Destroyer
+Author: Digital Sock (https://sketchfab.com/DigitalSock)
+Source: https://sketchfab.com/3d-models/low-poly-imperial-star-destroyer-224ad417d1e246019fe35966a72e5125
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+The original GLB file is unchanged. The game positions and scales the model and adjusts its presentation at runtime.

@@ -140,44 +140,20 @@ function setupMobileControls(state: InputState, onShoot: () => void): CleanupFn 
   }
 
   if (boostBtn) {
-    let overboostTimeout: number | null = null;
-    const clearOverboost = () => {
-      if (overboostTimeout !== null) {
-        window.clearTimeout(overboostTimeout);
-        overboostTimeout = null;
-      }
-      state.overboost = false;
-    };
-
     cleanups.push(
-      bindToggleButtonWithDoubleTap(
+      bindHoldButtonWithDoubleTap(
         boostBtn,
         active => {
           state.boost = active;
-          if (!active) clearOverboost();
+          if (!active) state.overboost = false;
         },
         () => {
-          state.boost = true;
           state.overboost = true;
-          if (overboostTimeout !== null) {
-            window.clearTimeout(overboostTimeout);
-          }
-          overboostTimeout = window.setTimeout(() => {
-            state.overboost = false;
-            overboostTimeout = null;
-          }, 1200);
         }
       )
     );
-
-    cleanups.push(() => {
-      if (overboostTimeout !== null) {
-        window.clearTimeout(overboostTimeout);
-        overboostTimeout = null;
-      }
-      state.overboost = false;
-    });
   }
+
   if (rollLeftBtn) {
     cleanups.push(bindTapButton(rollLeftBtn, () => {
       state.rollLeft = true;
@@ -298,51 +274,41 @@ function bindHoldButton(button: HTMLElement, onChange: (active: boolean) => void
   };
 }
 
-function bindToggleButtonWithDoubleTap(
-  button: HTMLElement,
-  onToggle: (active: boolean) => void,
-  onDoubleTap: () => void
-): CleanupFn {
-  let active = false;
+function bindHoldButtonWithDoubleTap(button: HTMLElement, onChange: (active: boolean) => void, onDoubleTap: () => void): CleanupFn {
   let lastTapAt = -Infinity;
   const doubleTapMs = 320;
 
-  const onDown = (event: PointerEvent) => {
+  const activate = (event: PointerEvent) => {
     event.preventDefault();
     button.setPointerCapture?.(event.pointerId);
     const now = performance.now();
     if (now - lastTapAt <= doubleTapMs) {
-      if (!active) {
-        active = true;
-        onToggle(true);
-      }
       onDoubleTap();
-    } else {
-      active = !active;
-      onToggle(active);
     }
     lastTapAt = now;
+    onChange(true);
   };
 
-  const onUp = (event: PointerEvent) => {
+  const deactivate = (event: PointerEvent) => {
     event.preventDefault();
     button.releasePointerCapture?.(event.pointerId);
+    onChange(false);
   };
 
-  button.addEventListener('pointerdown', onDown);
-  button.addEventListener('pointerup', onUp);
-  button.addEventListener('pointerleave', onUp);
-  button.addEventListener('pointercancel', onUp);
+  button.addEventListener('pointerdown', activate);
+  button.addEventListener('pointerup', deactivate);
+  button.addEventListener('pointerleave', deactivate);
+  button.addEventListener('pointercancel', deactivate);
 
   return () => {
-    button.removeEventListener('pointerdown', onDown);
-    button.removeEventListener('pointerup', onUp);
-    button.removeEventListener('pointerleave', onUp);
-    button.removeEventListener('pointercancel', onUp);
-    active = false;
-    onToggle(false);
+    button.removeEventListener('pointerdown', activate);
+    button.removeEventListener('pointerup', deactivate);
+    button.removeEventListener('pointerleave', deactivate);
+    button.removeEventListener('pointercancel', deactivate);
+    onChange(false);
   };
 }
+
 function bindTapButton(button: HTMLElement, onTap: () => void): CleanupFn {
   const handler = (event: PointerEvent) => {
     event.preventDefault();
@@ -417,4 +383,3 @@ function resetState(state: InputState): void {
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
-

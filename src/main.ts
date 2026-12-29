@@ -1,11 +1,20 @@
-﻿import './style.css';
+import './style.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { AudioLoader, AudioListener } from 'three';
 import { CAMERA_RIG, PLAY_AREA, PLAYER_CONFIG, ASSETS_PATH } from './config.js';
 import { createInputController } from './controls.js';
 import { createSpaceDust, createStarfield, createSun, loadEnvironment, loadStarDestroyer, setupLights } from './environment.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { nextEncounter, levelTwoWave } from './level-flow.js';
+import { moveFlightTowardBackdrop, resetFlightView } from './level-view.js';
+import { createDeathStarLight, createLevelTwoFillLight, LEVEL_TWO_SUN_POSITION, LEVEL_TWO_LIGHT_POSITION, LEVEL_TWO_LIGHT_COLOR, LEVEL_TWO_LIGHT_INTENSITY, prepareLevelTwoSun, updateLevelTwoSunPosition, updateSunHalo } from './death-star.js';
+import { bindOriginalMaterials, createBattleTracers, setDeathStarCloseup } from './death-star-original.js';
+import { createBackgroundBattle, createImperialCapitalShips, createRebelCapitalShip, createCapitalFire, LEVEL_TWO_CAPITAL_LAYOUT } from './background-battle.js';
+import { createAmbientSquadrons } from './ambient-squadrons.js';
+import { createAlliedSquadron } from './allied-squadron.js';
+import { getAllyEdgeIndicator } from './ally-indicators.js';
 import { Hud } from './hud.js';
 import { PlayerController } from './player.js';
 import { CameraRigController } from './camera.js';
@@ -19,6 +28,12 @@ const IS_HIGH_END_MOBILE = IS_MOBILE && deviceMemory >= 6 && cpuThreads >= 8;
 const loadingManager = new THREE.LoadingManager();
 const renderer = createRenderer(IS_MOBILE);
 const scene = createScene();
+const battleTracers = createBattleTracers();
+scene.add(battleTracers.group);
+const deathStarLight = createDeathStarLight();
+scene.add(deathStarLight, deathStarLight.target);
+const levelTwoFillLight = createLevelTwoFillLight();
+scene.add(levelTwoFillLight);
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 25000);
 const listener = new AudioListener();
 camera.add(listener);
@@ -49,6 +64,24 @@ const starfield = createStarfield(scene, IS_MOBILE ? 0.45 : 1);
 const spaceDust = createSpaceDust(scene, IS_MOBILE ? 90 : 160);
 let planet: THREE.Object3D | null = null;
 let destroyer: THREE.Object3D | null = null;
+let deathStar: THREE.Object3D | null = null;
+let levelTwoDestroyer: THREE.Object3D | null = null;
+let levelTwoImperialShips: ReturnType<typeof createImperialCapitalShips>['ships'] | null = null;
+let levelTwoAlternateDestroyerLoaded = false;
+let levelTwoDestroyerLoading: Promise<void> | null = null;
+let backgroundBattle: ReturnType<typeof createBackgroundBattle> | null = null;
+let capitalFire: ReturnType<typeof createCapitalFire> | null = null;
+let ambientSquadrons: ReturnType<typeof createAmbientSquadrons> | null = null;
+let backgroundBattleLoading: Promise<void> | null = null;
+const extraRebelShips = new Map<string, THREE.Object3D>();
+let extraRebelShipsLoading: Promise<void> | null = null;
+let alliedSquadron: ReturnType<typeof createAlliedSquadron> | null = null;
+let levelTwoSun: THREE.Object3D | null = null;
+let mainSunLight: THREE.DirectionalLight | null = null;
+const levelOneLightPosition = new THREE.Vector3();
+let level = 1;
+let levelTransition = false;
+let deathStarCloseup = false;
 let sun: THREE.Mesh | null = null;
 type Asteroid = { mesh: THREE.Object3D; radius: number };
 const asteroids: Asteroid[] = [];
@@ -84,6 +117,63 @@ const setEnemyAudioIfReady = (): void => {
 
 const enemyIconsContainer = document.getElementById('enemy-icons') as HTMLElement | null;
 const enemyIconsEl = document.getElementById('enemy-icons-list') as HTMLElement | null;
+const allyIconsContainer = document.getElementById('ally-icons') as HTMLElement | null;
+const allySlots = Array.from(document.querySelectorAll<HTMLElement>('.ally-slot'));
+const allyDirections = Array.from(document.querySelectorAll<HTMLElement>('.ally-direction'));
+const allyIndicatorWorld = new THREE.Vector3();
+type AllyStatus = { index: number; health: number; maxHealth: number; alive: boolean };
+function updateAllyIcons(statuses: AllyStatus[]): void {
+  if (allyIconsContainer) allyIconsContainer.hidden = statuses.length === 0;
+  allySlots.forEach((slot, index) => {
+    const status = statuses[index];
+    slot.hidden = !status;
+    if (!status) return;
+    slot.classList.toggle('down', !status.alive);
+    const fill = slot.querySelector<HTMLElement>('.ally-health-fill');
+    const fraction = status.maxHealth > 0 ? THREE.MathUtils.clamp(status.health / status.maxHealth, 0, 1) : 0;
+    if (fill) { fill.style.transform = `scaleX(${fraction})`; fill.classList.toggle('critical', fraction > 0 && fraction <= .25); }
+    slot.setAttribute('aria-label', `Skrzydłowy ${index + 1}: ${status.alive ? `zdrowie ${status.health} z ${status.maxHealth}` : 'zestrzelony'}`);
+    slot.title = slot.getAttribute('aria-label') ?? '';
+  });
+}
+function onAllyHit(root: THREE.Object3D, damage: number): void { alliedSquadron?.takeDamage(root, damage); }
+function updateAllyDirectionIndicators(): void {
+  const targets = level === 2 && gameStarted && !player.isDestroyed() ? alliedSquadron?.getIndicatorTargets() : null;
+  if (!targets) { allyDirections.forEach(node => { node.hidden = true; }); return; }
+  camera.updateMatrixWorld();
+  const rect = renderer.domElement.getBoundingClientRect();
+  const hudRect = document.getElementById('hud')?.getBoundingClientRect();
+  const panels = [enemyIconsContainer, allyIconsContainer];
+  let previousX = Infinity, previousY = Infinity;
+  for (const target of targets) {
+    const node = allyDirections[target.index]; if (!node) continue;
+    if (!target.active) { node.hidden = true; continue; }
+    target.root.getWorldPosition(allyIndicatorWorld);
+    const marker = getAllyEdgeIndicator(camera, allyIndicatorWorld, rect.width, rect.height);
+    if (!marker) { node.hidden = true; continue; }
+    let x = marker.x + rect.left, y = marker.y + rect.top;
+    // Keep the small arrows out of the existing HUD panels.
+    if (hudRect && y >= hudRect.top - 10 && x > hudRect.left - 12 && x < hudRect.right + 12) y = hudRect.top - 16;
+    for (const panel of panels) {
+      if (!panel || panel.hidden) continue;
+      const area = panel.getBoundingClientRect();
+      if (x > area.left - 12 && x < area.right + 12 && y > area.top - 12 && y < area.bottom + 12) y = Math.min(rect.bottom - 36, area.bottom + 16);
+    }
+    // Keep two wingmen distinguishable when their bearings nearly coincide.
+    if (Math.hypot(x - previousX, y - previousY) < 26) {
+      if (marker.x <= 37 || marker.x >= rect.width - 37) {
+        y = y + 28 <= rect.bottom - 36 ? y + 28 : y - 28;
+      } else {
+        x = x + 28 <= rect.right - 36 ? x + 28 : x - 28;
+      }
+    }
+    previousX = x; previousY = y;
+    node.style.left = `${x}px`; node.style.top = `${y}px`;
+    const arrow = node.querySelector<HTMLElement>('.ally-direction-arrow');
+    if (arrow) arrow.style.transform = `rotate(${marker.angle}rad)`;
+    node.hidden = false;
+  }
+}
 const hud = new Hud({
   healthBar: document.getElementById('health-bar'),
   speedBar: document.getElementById('speed-bar')
@@ -94,12 +184,12 @@ const loadingBarFill = document.querySelector('.loading-bar-fill') as HTMLElemen
 const loadingTipEl = document.querySelector('.loading-tip') as HTMLElement | null;
 const LOADING_TIPS = [
   'TIE Advanced x1 jest lepiej wyposażony niż standardowe myśliwce wroga - posiada tarcze, wzmocniony kadłub i ciężkie działa laserowe',
-  'Przy dużej liczbie wrogów dobrze jest schować się w pasie asteroid',
-  'Podczas manewru beczki myśliwce wroga mają 70% mniej szans na trafienie X-Winga',
-  'Statki wroga typu TIE Interceptor są szybsze i zwrotniejsze od myśliwców TIE Fighter',
-  'Dwukrotne naciśnięcie klawisza przyspieszenia aktywuje "boost" prędkości',
+  'Przy dużej liczbie wrogów dobrze jest schować się w pasie asteroidów',
+  'Podczas manewru beczki mysliwce wroga maja 70% mniej szans na trafienie X-Winga',
+  'Statki wroga typu TIE Interceptor sa szybsze i zwrotniejsze od myśliwców TIE Fighter',
+  'Dwukrotne naciśnięcie klawisza przyspieszenia aktywuje krótkotrwały „boost” prędkości',
 ];
-const MIN_LOADING_MS = 4000;
+const MIN_LOADING_MS = 1000;
 let loadingShownAt = performance.now();
 let loadingHidden = false;
 const controlsModal = document.getElementById('controls-modal') as HTMLElement | null;
@@ -116,6 +206,8 @@ const toggleDevUi = (visible: boolean) => {
   if (asteroidExplosionBtn) asteroidExplosionBtn.style.display = visible ? 'inline-flex' : 'none';
   if (musicToggleBtn) musicToggleBtn.style.display = visible ? 'inline-flex' : 'none';
   if (nextWaveControls) nextWaveControls.style.display = visible ? 'inline-flex' : 'none';
+  if (levelTwoBtn) levelTwoBtn.style.display = visible ? 'inline-flex' : 'none';
+  if (deathStarCloseupBtn) deathStarCloseupBtn.style.display = visible && level === 2 ? 'inline-flex' : 'none';
   if (fpsEl) fpsEl.style.display = visible ? 'block' : 'none';
 };
 const devToggleHandler = (event: KeyboardEvent) => {
@@ -129,6 +221,8 @@ const enemyExplosionBtn = document.getElementById('trigger-enemy-explosion') as 
 const asteroidHighlightBtn = document.getElementById('toggle-asteroid-highlight') as HTMLButtonElement | null;
 const asteroidExplosionBtn = document.getElementById('trigger-asteroid-explosion') as HTMLButtonElement | null;
 const musicToggleBtn = document.getElementById('toggle-music') as HTMLButtonElement | null;
+const levelTwoBtn = document.getElementById('start-level-two') as HTMLButtonElement | null;
+const deathStarCloseupBtn = document.getElementById('death-star-closeup') as HTMLButtonElement | null;
 const nextWaveControls = document.getElementById('next-wave-controls') as HTMLDivElement | null;
 const nextWaveSelect = document.getElementById('next-wave-select') as HTMLSelectElement | null;
 const nextWaveBtn = document.getElementById('set-next-wave') as HTMLButtonElement | null;
@@ -163,6 +257,7 @@ const startPosition = new THREE.Vector3(0, 0, 40);
 let loadingPct = 0;
 
 function setArrivalFocusFromEnemies(): void {
+  if (level !== 1) return;
   const roots = enemies.getEnemyRoots();
   if (!roots.length) {
     arrivalFocusTarget = destroyer ? destroyer.position.clone() : null;
@@ -200,13 +295,19 @@ async function init() {
   setRandomLoadingTip();
   toggleDevUi(false); // hide dev controls by default
   const sunPos = new THREE.Vector3(-13000, 1600, -9000); // further left, closer in front of planet
-  planet = await loadEnvironment(loader, scene, ASSETS_PATH);
-  sun = (await createSun(scene, sunPos, 784, loader, ASSETS_PATH, planet)) as THREE.Mesh; // reduced sun size by ~30%
-  setupLights(scene, !IS_MOBILE, sunPos.clone().normalize());
-  if (!IS_MOBILE || IS_HIGH_END_MOBILE) {
-    destroyer = await loadStarDestroyer(loader, scene, ASSETS_PATH);
-  }
-  await spawnAsteroids(200);
+  // These assets have no ordering dependency; start loading them together.
+  const coreAssets = Promise.all([
+    loadEnvironment(loader, scene, ASSETS_PATH),
+    !IS_MOBILE || IS_HIGH_END_MOBILE ? loadStarDestroyer(loader, scene, ASSETS_PATH) : Promise.resolve(null),
+    spawnAsteroids(200),
+    explosions.init(),
+    player.loadModel(
+      `${ASSETS_PATH}/x-wing-thruster-glow/scene.gltf`,
+      new THREE.Euler(0.1745329, Math.PI / 12, -Math.PI / 18),
+      0.9337123125,
+      new THREE.Vector3(0, -2, 0)
+    )
+  ]);
   audioLoader.load(`${ASSETS_PATH}/xwing_shots.mp3`, buffer => {
     player.setFireSound(buffer);
   });
@@ -231,14 +332,14 @@ async function init() {
   audioLoader.load(`${ASSETS_PATH}/xwing_accelerate.ogg`, buffer => player.setAccelerateSound(buffer));
   audioLoader.load(`${ASSETS_PATH}/xwing_pass.ogg`, buffer => player.setRollSound(buffer));
   audioLoader.load(`${ASSETS_PATH}/explosion-fx-2.ogg`, buffer => explosions.setSoundBuffer(buffer));
-  await explosions.init();
+  [planet, destroyer] = await coreAssets;
+  sun = (await createSun(scene, sunPos, 784, loader, ASSETS_PATH, planet)) as THREE.Mesh;
+  mainSunLight = setupLights(scene, !IS_MOBILE, sunPos.clone().normalize());
+  levelOneLightPosition.copy(mainSunLight.position);
+  levelTwoSun = await createSun(scene, LEVEL_TWO_SUN_POSITION, 100);
+  levelTwoSun.visible = false;
+  prepareLevelTwoSun(levelTwoSun);
   loadBackgroundMusic();
-  await player.loadModel(
-    `${ASSETS_PATH}/x-wing-thruster-glow/scene.gltf`,
-    new THREE.Euler(0.1745329, Math.PI / 12, -Math.PI / 18),
-    0.9337123125,
-    new THREE.Vector3(0, -2, 0)
-  );
   resetEnemyIcons([]); // enemy HUD appears when first wave spawns
   hideLoading();
   prevPlayerPos.copy(player.root.position);
@@ -270,11 +371,8 @@ function update() {
   player.update(delta, inputController.state, { up: viewUp, right: viewRight, forward: viewForward });
   player.updateBullets(delta);
   if (gameStarted && !player.isDestroyed()) {
-    enemies.update(delta, player, camera, buildObstacles(), now, onPlayerHit, onEnemyDestroyed, showEnemyBars);
-
-    if (enemies.checkPlayerCollision(player)) {
-      handlePlayerDestroyed();
-    }
+    enemies.update(delta, player, camera, buildObstacles(), now, onPlayerHit, onEnemyDestroyed, showEnemyBars, level === 2 ? alliedSquadron?.getCombatRoots() : undefined, level === 2, onAllyHit);
+    if (level === 2 && gameStarted && !player.isDestroyed()) alliedSquadron?.update(delta, elapsed);
     const typeFocusTarget = pendingFocusTypes.length
       ? enemies.triggerNewTypeFocus(now, ALPHA_FOCUS_MS, pendingFocusTypes)
       : null;
@@ -300,6 +398,7 @@ function update() {
     showEnemyBars = !isPresenting;
   }
   updateCamera();
+  if (level === 2 && levelTwoSun) updateLevelTwoSunPosition(levelTwoSun, camera);
   player.updateFlames(elapsed * 2); // match prior timing scale
   player.updateModelSway(elapsed);
   playerDrift.copy(player.root.position).sub(prevPlayerPos);
@@ -307,12 +406,25 @@ function update() {
   const playerForward = new THREE.Vector3(0, 0, -1).applyQuaternion(player.root.quaternion).normalize();
   spaceDust.update(delta, player.root.position, playerVelocity, playerForward);
   starfield.update(delta, playerDrift);
-  handleAsteroidBulletHits();
-  handleAsteroidCollisions(onEnemyDestroyed);
-  updateSunHalo(elapsed);
+  if (level === 2 && battleTracers.group.visible) battleTracers.update(elapsed);
+  if (level === 2 && backgroundBattle) {
+    backgroundBattle.update(elapsed, delta);
+    if (gameStarted && !player.isDestroyed()) backgroundBattle.hitPlayerBullets(player.bullets, delta);
+  }
+  if (level === 2 && capitalFire) capitalFire.update(elapsed, delta);
+  if (level === 2 && ambientSquadrons) {
+    ambientSquadrons.update(elapsed, delta);
+    if (gameStarted && !player.isDestroyed()) ambientSquadrons.hitPlayerBullets(player.bullets, delta);
+  }
+  if (level === 1) {
+    handleAsteroidBulletHits();
+    handleAsteroidCollisions(onEnemyDestroyed);
+  }
+  updateSunHalo(level === 2 ? levelTwoSun : sun, camera, elapsed);
   prevPlayerPos.copy(player.root.position);
   if (planet) planet.rotation.y += delta * 0.005; // slower spin for backdrop planet
   updateCrosshair();
+  updateAllyDirectionIndicators();
   explosions.update(delta);
 
   hud.updateHealth(player.health, PLAYER_CONFIG.maxHealth);
@@ -322,6 +434,7 @@ function update() {
 }
 
 function updateCamera() {
+  if (deathStarCloseup && deathStar) return;
   const rigOffsets = cameraRigController.getOffsets();
   const throttle = THREE.MathUtils.clamp(player.currentSpeed / (PLAYER_CONFIG.baseSpeed * PLAYER_CONFIG.boostMultiplier), 0, 1);
 
@@ -404,21 +517,6 @@ function updateCrosshair() {
   const baseY = ((-projBase.y + 1) / 2) * 100;
   crosshairEl.style.left = `${baseX}%`;
   crosshairEl.style.top = `${baseY}%`;
-}
-
-function updateSunHalo(time: number): void {
-  if (!sun) return;
-  const halo = sun.getObjectByName('sun-halo') as THREE.Sprite | null;
-  if (!halo) return;
-  const baseScale = halo.userData.baseScale ?? halo.scale.x;
-  const distance = camera.position.distanceTo(sun.position);
-  const scaleFactor = THREE.MathUtils.clamp(distance / 6000, 0.6, 3.2);
-  const pulsate = 1 + Math.sin(time * 0.6) * 0.06;
-  halo.scale.setScalar(baseScale * scaleFactor * pulsate);
-
-  const mat = halo.material as THREE.SpriteMaterial;
-  mat.opacity = THREE.MathUtils.clamp(0.5 + Math.sin(time * 0.8) * 0.15, 0.25, 0.8);
-  halo.userData.baseScale = baseScale;
 }
 
 function onResize() {
@@ -550,13 +648,13 @@ function onPlayerHit(damageMultiplier: number = 1): void {
 
 function buildObstacles(): Obstacle[] {
   const list: Obstacle[] = [{ position: player.root.position, radius: player.collisionRadius + 10 }];
-  if (planet) {
+  if (planet && level === 1) {
     list.push({ position: planet.position, radius: 1200 });
   }
-  if (destroyer) {
+  if (destroyer && level === 1) {
     list.push({ position: destroyer.position, radius: 420 });
   }
-  asteroids.forEach(ast => list.push({ position: ast.mesh.position, radius: ast.radius + 8 }));
+  if (level === 1) asteroids.forEach(ast => list.push({ position: ast.mesh.position, radius: ast.radius + 8 }));
   return list;
 }
 
@@ -566,7 +664,7 @@ function resetEnemyIcons(types: EnemyType[]): void {
   }
   enemiesTotal = types.length;
   enemiesDestroyed = 0;
-  pendingFocusTypes = types.filter(type => !seenEnemyTypes.has(type));
+  pendingFocusTypes = level === 1 ? types.filter(type => !seenEnemyTypes.has(type)) : [];
   pendingFocusTypes.forEach(type => seenEnemyTypes.add(type));
   if (!enemyIconsEl) return;
   enemyIconsEl.innerHTML = '';
@@ -599,10 +697,6 @@ function markEnemyDestroyed(type: EnemyType): void {
 function onEnemyDestroyed(type: EnemyType): void {
   markEnemyDestroyed(type);
   if (enemies.getCount() === 0 && !winPending && !player.isDestroyed()) {
-    if (wave >= 6) {
-      handleVictory();
-      return;
-    }
     advanceWave();
   }
 }
@@ -628,7 +722,7 @@ function startGame(): void {
     window.clearTimeout(firstWaveTimer);
   }
   firstWaveTimer = window.setTimeout(async () => {
-    await enemies.reset(1, player, destroyer ? destroyer.position : undefined, 0, false);
+    if (!await enemies.reset(1, player, destroyer ? destroyer.position : undefined, 0, false)) return;
     resetEnemyIcons(enemies.getEnemyTypes());
     enemies.setActive(true);
     enemies.setFireEnabled(true);
@@ -739,11 +833,20 @@ function bindToggles(): void {
     musicToggleBtn.classList.add('active');
   }
 
+  if (deathStarCloseupBtn) {
+    deathStarCloseupBtn.addEventListener('click', () => {
+      if (level !== 2 || !deathStar) return;
+      setCloseup(!deathStarCloseup);
+    });
+  }
+  if (levelTwoBtn) {
+    levelTwoBtn.addEventListener('click', () => { void startLevelTwo(); });
+  }
   if (nextWaveBtn && nextWaveSelect) {
     nextWaveBtn.addEventListener('click', () => {
       const value = Number.parseInt(nextWaveSelect.value, 10);
       if (Number.isNaN(value)) return;
-      forcedNextWave = Math.max(1, Math.min(6, value));
+      forcedNextWave = Math.max(1, Math.min(level === 1 ? 6 : 4, value));
       nextWaveBtn.textContent = `Nastepna fala: ${forcedNextWave}`;
       nextWaveBtn.classList.add('active');
     });
@@ -761,6 +864,8 @@ function handlePlayerDestroyed(skipExplosion: boolean = false): void {
     explosions.trigger(player.root.position, player.collisionRadius * 1.6, forward);
   }
   enemies.setFireEnabled(false);
+  enemies.cancelPendingReset();
+  alliedSquadron?.setEncounter(1, 1);
   gameStarted = false;
   clearWinTimer();
   showResult('Przegrana', true);
@@ -768,6 +873,7 @@ function handlePlayerDestroyed(skipExplosion: boolean = false): void {
 
 function handleVictory(): void {
   winPending = false;
+  alliedSquadron?.setEncounter(1, 1);
   clearWinTimer();
   showResult('Zwyciestwo', false);
 }
@@ -780,27 +886,32 @@ function scheduleNextWave(fighters: number, interceptors: number = 0, includeAlp
     player.fullyHeal();
   }, Math.max(0, waveDelayMs - regenLeadMs));
   winTimer = window.setTimeout(async () => {
-    await enemies.reset(fighters, player, destroyer ? destroyer.position : undefined, interceptors, includeAlpha);
+    if (!await enemies.reset(fighters, player, level === 1 && destroyer ? destroyer.position : undefined, interceptors, includeAlpha, level === 2 ? EnemyType.Patrol : EnemyType.Fighter, level === 2)) return;
     resetEnemyIcons(enemies.getEnemyTypes());
     enemies.setActive(true);
     enemies.setFireEnabled(true);
-    setArrivalFocusFromEnemies();
+    if (level === 2) alliedSquadron?.setEncounter(level, wave);
+    if (level === 1) setArrivalFocusFromEnemies();
   }, 10000);
 }
 
 async function advanceWave(): Promise<void> {
-  const nextWave = forcedNextWave ?? wave + 1;
+  const next = nextEncounter(level, wave, forcedNextWave);
   forcedNextWave = null;
   if (nextWaveBtn) {
     nextWaveBtn.textContent = 'Nastepna fala: AUTO';
     nextWaveBtn.classList.remove('active');
   }
-  if (nextWave > 6) {
-    handleVictory();
+
+  if (!next) { handleVictory(); return; }
+  if (next.level === 2 && level === 1) { await startLevelTwo(); return; }
+  wave = next.wave;
+  if (level === 2) {
+    const encounter = levelTwoWave(wave);
+    if (encounter) scheduleNextWave(encounter.fighters, encounter.interceptors, encounter.includeAlpha);
+    else handleVictory();
     return;
   }
-
-  wave = Math.max(1, nextWave);
   if (wave === 1) {
     scheduleNextWave(1); // 1 Fighter
   } else if (wave === 2) {
@@ -813,6 +924,8 @@ async function advanceWave(): Promise<void> {
     scheduleNextWave(2, 2); // 2 Fighters + 2 Interceptors
   } else if (wave === 6) {
     scheduleNextWave(0, 2, true); // TIE-1 (Alpha) + 2 Interceptors
+  } else {
+    handleVictory();
   }
 }
 
@@ -877,11 +990,11 @@ async function spawnAsteroids(count: number): Promise<void> {
     const roll = Math.random();
     let sizeRand: number;
     if (roll < 0.9) {
-      sizeRand = THREE.MathUtils.randFloat(0.1, 2.0); // 90%: 10%â€“200% X-wing
+      sizeRand = THREE.MathUtils.randFloat(0.1, 2.0); // 90%: 10%–200% X-wing
     } else if (roll < 0.98) {
-      sizeRand = THREE.MathUtils.randFloat(2.0, 4.0); // 8%: 200%â€“400%
+      sizeRand = THREE.MathUtils.randFloat(2.0, 4.0); // 8%: 200%–400%
     } else {
-      sizeRand = THREE.MathUtils.randFloat(4.0, 8.0); // 2%: 400%â€“800%
+      sizeRand = THREE.MathUtils.randFloat(4.0, 8.0); // 2%: 400%–800%
     }
     const targetRadius = player.collisionRadius * sizeRand;
     const scale = prefab.radius > 0 ? targetRadius / prefab.radius : 1;
@@ -890,7 +1003,7 @@ async function spawnAsteroids(count: number): Promise<void> {
     rock.traverse(obj => {
       obj.castShadow = false;
       obj.receiveShadow = false;
-      obj.frustumCulled = false;
+      obj.frustumCulled = true;
       // store original materials for highlight toggle
       if ('material' in obj && obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -1024,7 +1137,261 @@ function setupFullscreenToggle(): void {
   updateState();
 }
 
+function setCloseup(enabled: boolean): void {
+  deathStarCloseup = enabled && level === 2 && !!deathStar;
+  if (deathStarCloseupBtn) {
+    deathStarCloseupBtn.textContent = deathStarCloseup ? 'Powrot do lotu (gra trwa)' : 'Zblizenie Gwiazdy (gra trwa)';
+    deathStarCloseupBtn.classList.toggle('active', deathStarCloseup);
+  }
+  if (deathStarCloseup && deathStar) {
+    setDeathStarCloseup(camera, deathStar);
+  } else {
+    camera.fov = 70;
+    camera.updateProjectionMatrix();
+    resetFlightView(camera, player.root, smoothedLook, prevPlayerPos, CAMERA_RIG.cameraOffset, CAMERA_RIG.lookOffset);
+  }
+}
+
+function loadExtraRebelShips(): void {
+  if (extraRebelShipsLoading) return;
+  const ships = LEVEL_TWO_CAPITAL_LAYOUT.additional;
+  extraRebelShipsLoading = (async () => {
+    const backgroundLoader = new GLTFLoader();
+    const models = new Map<string, THREE.Object3D>();
+    for (const ship of ships) {
+      if (level !== 2) break;
+      if (extraRebelShips.has(ship.key)) continue;
+      try {
+        let model = models.get(ship.path);
+        if (!model) {
+          model = (await backgroundLoader.loadAsync(`${ASSETS_PATH}/${ship.path}`)).scene;
+          models.set(ship.path, model);
+        }
+        const group = createRebelCapitalShip(model, ship).group;
+        ship.surfaceMeshes = [group];
+        extraRebelShips.set(ship.key, group);
+        scene.add(group);
+        group.visible = level === 2;
+        const credit = document.getElementById(`${ship.key}-credit`);
+        if (credit) credit.hidden = level !== 2;
+      } catch (error) {
+        console.warn(`Could not load background ${ship.key}:`, error);
+      }
+    }
+  })().finally(() => { extraRebelShipsLoading = null; });
+}
+
+function loadBackgroundBattle(): void {
+  if (backgroundBattle || backgroundBattleLoading || !player.model) return;
+  const backgroundLoader = new GLTFLoader();
+  backgroundBattleLoading = Promise.all([
+    backgroundLoader.loadAsync(`${ASSETS_PATH}/star_wars_tieln_fighter/scene.gltf`),
+    backgroundLoader.loadAsync(`${ASSETS_PATH}/assault-frigate-model.glb`)
+  ]).then(([tie, frigate]) => {
+    backgroundBattle = createBackgroundBattle({ xwing: player.model!, tie: tie.scene, frigate: frigate.scene, mobile: IS_MOBILE,
+      player: player.root, camera,
+      createEffects: (roots: THREE.Object3D[], group: THREE.Object3D, frame: THREE.Matrix4) => player.createBackgroundEffects(roots, group, frame),
+      onFighterDestroyed: (position: THREE.Vector3) => explosions.trigger(position, 13)
+    });
+    scene.add(backgroundBattle.group);
+    backgroundBattle.group.visible = level === 2;
+    battleTracers.group.visible = false;
+    const credit = document.getElementById('battle-credit');
+    if (credit) credit.hidden = level !== 2;
+  }).catch(error => console.warn('Could not load background battle:', error))
+    .finally(() => { backgroundBattleLoading = null; });
+}
+
+function loadLevelTwoDestroyer(): void {
+  if (levelTwoDestroyer || levelTwoDestroyerLoading) return;
+  levelTwoDestroyerLoading = new GLTFLoader().loadAsync(`${ASSETS_PATH}/low-poly-imperial-star-destroyer.glb`)
+    .then(async gltf => {
+      let variant: THREE.Object3D | null = null;
+      try {
+        variant = destroyer ? destroyer.clone(true) : (await new GLTFLoader().loadAsync(`${ASSETS_PATH}/destructor_pesado_imperial_isd_1/scene.gltf`)).scene;
+        variant.position.set(0, 0, 0); variant.rotation.set(0, 0, 0); variant.scale.set(1, 1, 1);
+      } catch (error) {
+        console.warn('Could not load the alternate Star Destroyer:', error);
+      }
+      levelTwoAlternateDestroyerLoaded = !!variant;
+      const fleet = createImperialCapitalShips(gltf.scene, variant);
+      levelTwoDestroyer = fleet.group; levelTwoImperialShips = fleet.ships;
+      scene.add(levelTwoDestroyer);
+      levelTwoDestroyer.visible = level === 2;
+      const credit = document.getElementById('level-two-destroyer-credit');
+      if (credit) credit.hidden = level !== 2;
+      const alternateCredit = document.getElementById('level-two-alternate-credit');
+      if (alternateCredit) alternateCredit.hidden = level !== 2 || !levelTwoAlternateDestroyerLoaded;
+    })
+    .catch(error => console.warn('Could not load the level 2 Star Destroyer:', error))
+    .finally(() => { levelTwoDestroyerLoading = null; });
+}
+
+function setLevelEnvironment(nextLevel: number): void {
+  if (deathStarCloseup) setCloseup(false);
+  level = nextLevel;
+  if (level !== 2) alliedSquadron?.setEncounter(1, 1);
+  if (nextWaveSelect) {
+    const lastWave = level === 2 ? 4 : 6;
+    for (const option of Array.from(nextWaveSelect.options)) option.hidden = Number(option.value) > lastWave;
+    if (Number(nextWaveSelect.value) > lastWave) nextWaveSelect.value = String(lastWave);
+  }
+  camera.far = level === 2 ? 50000 : 25000;
+  camera.updateProjectionMatrix();
+  renderer.toneMappingExposure = level === 2 ? 0.88 : 1.1;
+  toggleDevUi(devUiVisible);
+  if (planet) planet.visible = level === 1;
+  if (destroyer) destroyer.visible = level === 1;
+  if (sun) sun.visible = level === 1;
+  if (deathStar) deathStar.visible = level === 2;
+  if (levelTwoDestroyer) levelTwoDestroyer.visible = level === 2;
+  if (level === 2) loadLevelTwoDestroyer();
+  if (level === 2 && !capitalFire) {
+    capitalFire = createCapitalFire({ camera,
+      getImperials: () => levelTwoDestroyer?.visible ? (levelTwoImperialShips ?? []) : [],
+      getRebels: () => {
+        const available = backgroundBattle?.group.visible ? [...backgroundBattle.capitalShips] : [];
+        for (const ship of LEVEL_TWO_CAPITAL_LAYOUT.additional) if (extraRebelShips.get(ship.key)?.visible) available.push(ship);
+        return available;
+      }
+    });
+    scene.add(capitalFire.group);
+  }
+  if (capitalFire) { capitalFire.group.visible = level === 2; if (level === 2) capitalFire.reset(); }
+  if (level === 2 && !ambientSquadrons) {
+    ambientSquadrons = createAmbientSquadrons({ player: player.root, camera,
+      onFighterDestroyed: (position: THREE.Vector3) => explosions.trigger(position, 13) });
+    scene.add(ambientSquadrons.group);
+  }
+  if (ambientSquadrons) {
+    ambientSquadrons.group.visible = level === 2;
+    if (level === 2) ambientSquadrons.reset();
+  }
+  if (backgroundBattle) { backgroundBattle.group.visible = level === 2; if (level === 2) backgroundBattle.reset(); }
+  if (level === 2) loadBackgroundBattle();
+  extraRebelShips.forEach(group => { group.visible = level === 2; });
+  if (level === 2) loadExtraRebelShips();
+  if (levelTwoSun) levelTwoSun.visible = level === 2;
+  if (mainSunLight) {
+    mainSunLight.intensity = level === 2 ? LEVEL_TWO_LIGHT_INTENSITY : 2.32;
+    mainSunLight.color.setHex(level === 2 ? LEVEL_TWO_LIGHT_COLOR : 0xffffff);
+    if (level === 2) mainSunLight.position.copy(LEVEL_TWO_LIGHT_POSITION).sub(new THREE.Vector3(0, -1800, -8500)).normalize().multiplyScalar(200);
+    else mainSunLight.position.copy(levelOneLightPosition);
+  }
+  deathStarLight.visible = level === 2;
+  levelTwoFillLight.visible = level === 2;
+  battleTracers.group.visible = level === 2 && !backgroundBattle;
+  const credit = document.getElementById('death-star-credit');
+  if (credit) credit.hidden = level !== 2;
+  const destroyerCredit = document.getElementById('level-two-destroyer-credit');
+  if (destroyerCredit) destroyerCredit.hidden = level !== 2 || !levelTwoDestroyer;
+  const alternateCredit = document.getElementById('level-two-alternate-credit');
+  if (alternateCredit) alternateCredit.hidden = level !== 2 || !levelTwoAlternateDestroyerLoaded;
+  const battleCredit = document.getElementById('battle-credit');
+  if (battleCredit) battleCredit.hidden = level !== 2 || !backgroundBattle;
+  for (const key of ['venator', 'cr90']) {
+    const credit = document.getElementById(`${key}-credit`);
+    if (credit) credit.hidden = level !== 2 || !extraRebelShips.has(key);
+  }
+  asteroids.forEach(ast => { ast.mesh.visible = level === 1; });
+}
+
+async function loadOriginalDeathStar(): Promise<THREE.Object3D> {
+  const base = `${ASSETS_PATH}/death-star-original`;
+  const fbxLoader = new FBXLoader();
+  const textureLoader = new THREE.TextureLoader();
+  const [model, hullColor, dishColor, hullNormal, dishNormal, hullRoughness, dishRoughness, hullEmission] = await Promise.all([
+    fbxLoader.loadAsync(`${base}/source/DeathStar.fbx`),
+    textureLoader.loadAsync(`${base}/textures/1_D.png.jpg`),
+    textureLoader.loadAsync(`${base}/textures/2_D.png.jpg`),
+    IS_MOBILE ? Promise.resolve(null) : textureLoader.loadAsync(`${base}/textures/1_N.png`),
+    IS_MOBILE ? Promise.resolve(null) : textureLoader.loadAsync(`${base}/textures/2_N.png`),
+    IS_MOBILE ? Promise.resolve(null) : textureLoader.loadAsync(`${base}/textures/1_R.png.jpg`),
+    IS_MOBILE ? Promise.resolve(null) : textureLoader.loadAsync(`${base}/textures/2_R.png.jpg`),
+    IS_MOBILE ? Promise.resolve(null) : textureLoader.loadAsync(`${base}/textures/Emi.png`)
+  ]);
+  hullColor.colorSpace = THREE.SRGBColorSpace;
+  dishColor.colorSpace = THREE.SRGBColorSpace;
+  if (hullEmission) hullEmission.colorSpace = THREE.SRGBColorSpace;
+  bindOriginalMaterials(model, { hullColor, dishColor, hullNormal, dishNormal, hullRoughness, dishRoughness, hullEmission });
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const dimension = Math.max(size.x, size.y, size.z);
+  if (!Number.isFinite(dimension) || dimension <= 0) throw new Error('Empty Death Star model');
+  const backdrop = new THREE.Group();
+  model.position.sub(center);
+  backdrop.add(model);
+  backdrop.scale.setScalar(8000 / dimension);
+  backdrop.position.set(0, -1800, -8500);
+  backdrop.visible = false;
+  scene.add(backdrop);
+  return backdrop;
+}
+
+async function startLevelTwo(): Promise<void> {
+  if (levelTransition) return;
+  levelTransition = true;
+  loadBackgroundBattle(); // Start loading the skirmish as soon as the level transition begins.
+  clearWinTimer();
+  if (firstWaveTimer !== null) { window.clearTimeout(firstWaveTimer); firstWaveTimer = null; }
+  enemies.cancelPendingReset();
+  if (levelTwoBtn) { levelTwoBtn.disabled = true; levelTwoBtn.textContent = 'Ladowanie poziomu 2...'; }
+  try {
+    if (!deathStar) deathStar = await loadOriginalDeathStar();
+  } catch (error) {
+    console.error('Level 2 unavailable: could not load original Death Star', error);
+    if (levelTwoBtn) levelTwoBtn.textContent = 'Blad ladowania poziomu 2';
+    levelTransition = false;
+    if (levelTwoBtn) levelTwoBtn.disabled = false;
+    return;
+  }
+  if (levelTwoBtn) { levelTwoBtn.disabled = false; levelTwoBtn.textContent = 'Poziom 2: Gwiazda Smierci'; }
+  clearWinTimer();
+  if (firstWaveTimer !== null) { window.clearTimeout(firstWaveTimer); firstWaveTimer = null; }
+  if (!loopStarted) startGame();
+  if (firstWaveTimer !== null) { window.clearTimeout(firstWaveTimer); firstWaveTimer = null; }
+  if (controlsModal) controlsModal.classList.add('hidden');
+  if (resultModal) resultModal.classList.add('hidden');
+  gameStarted = true;
+  winPending = false;
+  forcedNextWave = null;
+  enemies.setActive(false);
+  enemies.setFireEnabled(false);
+  player.reset();
+  moveFlightTowardBackdrop(player.root, deathStar);
+  setLevelEnvironment(2);
+  wave = 1;
+  if (!alliedSquadron && player.model) {
+    alliedSquadron = createAlliedSquadron({
+      scene, player: player.root, model: player.model,
+      getTargets: () => enemies.getAllyTargets(),
+      hitTarget: (target: THREE.Object3D) => enemies.hitByAlly(target, onEnemyDestroyed),
+      createEffects: (root: THREE.Object3D) => player.createAlliedEffects(root),
+      camera, onStatusChange: updateAllyIcons
+    });
+  }
+  alliedSquadron?.setEncounter(1, 1);
+  alliedSquadron?.setEncounter(2, wave);
+  arrivalFocusUntil = 0;
+  arrivalFocusTarget = null;
+  arrivalFocusCamera = null;
+  arrivalFocusUp = null;
+  arrivalFocusQueued = null;
+  showEnemyBars = true;
+  resetFlightView(camera, player.root, smoothedLook, prevPlayerPos, CAMERA_RIG.cameraOffset, CAMERA_RIG.lookOffset);
+  resetEnemyIcons([]);
+  try {
+    const encounter = levelTwoWave(1)!;
+    if (!await enemies.reset(encounter.fighters, player, undefined, encounter.interceptors, encounter.includeAlpha, EnemyType.Patrol, true)) return;
+    resetEnemyIcons(enemies.getEnemyTypes());
+    enemies.setActive(true);
+    enemies.setFireEnabled(true);
+  } finally { levelTransition = false; }
+}
+
 async function restartGame(): Promise<void> {
+  setLevelEnvironment(1);
   clearWinTimer();
   winPending = false;
   gameStarted = false;
@@ -1036,4 +1403,3 @@ async function restartGame(): Promise<void> {
   resetEnemyIcons([]);
   startGame();
 }
-

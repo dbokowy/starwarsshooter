@@ -1,0 +1,4 @@
+﻿Assault_Frigate_Model, by flannelandfilm (https://sketchfab.com/flannelandfilm)
+Source: https://sketchfab.com/3d-models/assault-frigate-model-3602f36759714da29d3a21d760aeaabc
+License: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+The GLB is unchanged. The game positions, scales and presents it at runtime.

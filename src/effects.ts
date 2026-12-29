@@ -1,5 +1,18 @@
 import * as THREE from 'three';
 
+// Keep MeshBasicMaterial so player, escort and instanced background effects
+// share the same tint/opacity controls while softly fading each plume.
+function softenFlame(material: THREE.MeshBasicMaterial): void {
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec2 vFlameUv;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nvFlameUv = uv;');
+    shader.fragmentShader = 'varying vec2 vFlameUv;\n' + shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      'float flameFade = pow(max(0.0, 1.0 - vFlameUv.y), 1.2);\ngl_FragColor.a *= flameFade;\n#include <dithering_fragment>');
+  };
+  material.customProgramCacheKey = () => 'soft-engine-flame-v1';
+}
+
 export class EngineFlames {
   private parent: THREE.Object3D;
   private readonly flames: THREE.Group[] = [];
@@ -53,6 +66,7 @@ export class EngineFlames {
 
       const coreMaterial = this.coreMaterial.clone();
       const glowMaterial = this.glowMaterial.clone();
+      softenFlame(coreMaterial); softenFlame(glowMaterial);
       const core = new THREE.Mesh(this.coreGeometry, coreMaterial);
       const glow = new THREE.Mesh(this.glowGeometry, glowMaterial);
       glow.position.y = 0.15; // trail glow slightly behind core
@@ -95,7 +109,7 @@ export class EngineFlames {
     this.flames.forEach((flame, idx) => {
       const offset = flame.userData.offset as THREE.Vector3;
       const sideSign = offset.x < 0 ? -1 : 1; // left negative, right positive
-      const flicker = 1 + Math.sin(time * 1.8 + idx * 0.7) * 0.06 + Math.random() * 0.04;
+      const flicker = 1 + Math.sin(time * 1.8 + idx * 0.7) * 0.06 + Math.sin(time * 7.1 + idx * 1.3) * 0.018;
       const leanScale = 1 + -sideSign * leanStrength * 0.3; // right turn -> left engines longer, right shorter
       const verticalInfluence = (offset.y >= 0 ? -1 : 1) * vertStrength; // up -> top shrink, bottom grow
       const verticalScale = THREE.MathUtils.clamp(1 + verticalInfluence * 0.9, 0.7, 1.85); // softer top shrink, still visible bottom effect
@@ -133,12 +147,12 @@ export class EngineFlames {
       if (sparks) {
         const attr = sparks.geometry.getAttribute('position') as THREE.BufferAttribute;
         for (let i = 0; i < attr.count; i += 1) {
-          const t = Math.random();
-          const radial = Math.random() * 0.35;
-          const angle = Math.random() * Math.PI * 2;
+          const age = (time * .45 + i * .618034 + idx * .13) % 1;
+          const radial = (.08 + (i % 4) * .045) * (1 - age * .45);
+          const angle = i * 2.399963 + idx * .7;
           const x = Math.cos(angle) * radial;
           const z = Math.sin(angle) * radial;
-          const y = Math.random() * 1.2 + t * 0.4; // keep near nozzle, slight upward jitter
+          const y = .08 + age * 1.5;
           attr.setXYZ(i, x, y, z);
         }
         attr.needsUpdate = true;

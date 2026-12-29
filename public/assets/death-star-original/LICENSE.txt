@@ -1,0 +1,11 @@
+﻿Death Star - Star Wars
+Author: SebastianSosnowski
+Source: https://sketchfab.com/3d-models/death-star-star-wars-3d5f01485e9e4e8b9d995d7764341afe
+License: Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International
+https://creativecommons.org/licenses/by-nc-nd/4.0/
+
+Original FBX and texture files are retained unchanged from the supplied ZIP.
+The original textures are bound to their corresponding FBX materials at runtime;
+the scene positions and scales the model. Decorative battle tracers are separate objects.
+This asset is for non-commercial use; the license does not grant rights to the
+Star Wars franchise or its trademarks.

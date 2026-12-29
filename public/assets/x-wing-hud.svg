@@ -1,0 +1,14 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 100">
+  <g fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Narrow nose and long central fuselage, seen from above. -->
+    <path d="M35 5h6l2 53-1 27-2 8h-4l-2-8-1-27z"/>
+    <path d="M35.5 10h5 M36 19h4 M36 48h4v11h-4z M35 65h6 M35 82h6 M36 92l-2 4 M40 92l2 4"/>
+    <!-- Straight wings and the four laser-cannon rails. -->
+    <path d="M33 69H12v8h21 M43 69h21v8H43 M33 81H12v5h21 M43 81h21v5H43"/>
+    <path d="M11 45v48 M65 45v48 M8 50h6 M62 50h6 M8 89h6 M62 89h6"/>
+    <path d="M9 65h4v8H9z M63 65h4v8h-4z M9 79h4v8H9z M63 79h4v8h-4z"/>
+    <!-- Four engine pods, kept open like the reference drawing. -->
+    <path d="M27 67h6v12h-6z M43 67h6v12h-6z M27 79h6v12h-6z M43 79h6v12h-6z"/>
+    <path d="M29 70h2 M45 70h2 M29 88h2 M45 88h2"/>
+  </g>
+</svg>

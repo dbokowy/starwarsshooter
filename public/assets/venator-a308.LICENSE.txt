@@ -1,0 +1,6 @@
+﻿Venator-Class Star Destroyer
+Author: A308 Digital (https://sketchfab.com/A308)
+Source: https://sketchfab.com/3d-models/venator-class-star-destroyer-5c2d88be90384395a2b4c23c7203e7d6
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+The downloaded GLB is unchanged. The game positions and scales it at runtime.

@@ -1,0 +1,11 @@
+﻿Death Star
+Author: nova.karlsson (https://sketchfab.com/nova.karlsson)
+Original: https://sketchfab.com/3d-models/death-star-d352c7b2ad0a449485b99cca8623494a
+Downloaded from: https://zenodo.org/records/10346659
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+File: death-star.glb (original, unmodified); displayed at a different scale and position.
+The license does not grant rights to the Star Wars franchise or its trademarks.
+
+The second level also uses the existing Star Wars: TIE/ln Fighter model by Daniel.
+See star_wars_tieln_fighter/license.txt for its attribution and license.

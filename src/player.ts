@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Bullet, InputState, PlayArea, PlayerConfig } from './types.js';
 import { EngineFlames } from './effects.js';
+import { createPlayerBoostTrails } from './player-boost-trails.js';
 
 export type PlayerState = {
   root: THREE.Object3D;
@@ -27,6 +28,7 @@ export class PlayerController {
   private readonly tmpDir = new THREE.Vector3();
   private lastShot = 0;
   private readonly engineFlames: EngineFlames;
+  private readonly boostWingTrails: ReturnType<typeof createPlayerBoostTrails>;
   private fireBuffer: AudioBuffer | null = null;
   private destroyed = false;
   private rolling = false;
@@ -95,6 +97,9 @@ export class PlayerController {
     this.currentSpeed = config.baseSpeed;
     this.health = config.maxHealth;
     this.engineFlames = new EngineFlames(this.root, config.flameOffsets);
+    const wingtipZ = config.flameOffsets[0]?.z ?? 4.8;
+    const wingtips = (config.muzzleOffsets ?? []).map(offset => offset.clone().setZ(wingtipZ));
+    this.boostWingTrails = createPlayerBoostTrails({ scene, root: this.root, wingtips });
     this.root.rotation.order = 'YXZ'; // keep pitch intuitive after yaw
     this.root.position.copy(this.startPosition);
     this.scene.add(this.root);
@@ -241,6 +246,8 @@ export class PlayerController {
     this.handleRollInput(input);
     this.updateTransform(delta, input);
     this.clampToPlayArea();
+    const overboost = input.overboost && this.currentSpeed >= this.config.baseSpeed * this.config.boostMultiplier * .9;
+    this.boostWingTrails.update(delta, this.trailsVisible && overboost);
   }
 
   updateBullets(delta: number): void {
@@ -339,6 +346,7 @@ export class PlayerController {
 
   reset(): void {
     this.destroyed = false;
+    this.boostWingTrails.reset();
     this.health = this.config.maxHealth;
     this.currentSpeed = this.config.baseSpeed;
     this.turnLean = 0;
@@ -369,6 +377,7 @@ export class PlayerController {
     }
     this.engineFlames.setVisible(visible);
     this.setTrailVisibility(visible);
+    if (!visible) this.boostWingTrails.reset();
   }
 
   isDestroyed(): boolean {
@@ -581,17 +590,82 @@ export class PlayerController {
     if (!this.trailsEnabled) return;
     if (!this.trailsVisible) return;
     if (!this.wingTrails.length) return;
+    this.updateTrailMeshes(this.wingTrails, this.currentSpeed, performance.now() * 0.001);
+  }
+
+  // Escorts reuse the player's own flame implementation and trail geometry.
+  createAlliedEffects(parent: THREE.Object3D): { update: (speed: number, time: number) => void } {
+    const flames = new EngineFlames(parent, this.config.flameOffsets);
+    flames.attach();
+    const trails = this.wingTrails.map(original => {
+      const trail = original.clone();
+      trail.material = (original.material as THREE.Material).clone();
+      trail.name = 'allied-engine-trail';
+      trail.visible = false;
+      parent.add(trail);
+      return trail;
+    });
+    return { update: (speed, time) => {
+      flames.update(speed, this.config.baseSpeed, this.config.boostMultiplier, time);
+      this.updateTrailMeshes(trails, speed, time);
+    } };
+  }
+
+  // Share the same flame and trail geometry across the decorative fighters.
+  createBackgroundEffects(roots: THREE.Object3D[], parent: THREE.Object3D, frame: THREE.Matrix4): { update: (speeds: number[], time: number) => void } {
+    const template = new THREE.Group();
+    const flames = new EngineFlames(template, this.config.flameOffsets);
+    flames.attach();
+    const flameGroups = template.children as THREE.Group[];
+    const trails = this.wingTrails.map(original => {
+      const trail = original.clone();
+      trail.material = (original.material as THREE.Material).clone();
+      return trail;
+    });
+    const sources = [flameGroups[0].children[0] as THREE.Mesh, flameGroups[0].children[1] as THREE.Mesh, trails[0]];
+    const names = ['background-engine-glow', 'background-engine-core', 'background-engine-trail'];
+    const meshes = sources.map((source, i) => {
+      const mesh = new THREE.InstancedMesh(source.geometry, source.material, roots.length * 4);
+      mesh.name = names[i]; mesh.renderOrder = source.renderOrder; mesh.frustumCulled = false;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); parent.add(mesh);
+      return mesh;
+    });
+    const combined = new THREE.Matrix4(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+    return { update: (speeds, time) => {
+      const speed = speeds.reduce((max, value, i) => roots[i].visible ? Math.max(max, value) : max, 0);
+      flames.update(speed, this.config.baseSpeed, this.config.boostMultiplier, time);
+      this.updateTrailMeshes(trails, speed, time);
+      roots.forEach((root, i) => {
+        root.updateMatrix();
+        const speedRatio = THREE.MathUtils.clamp((speeds[i] - this.config.baseSpeed * 0.5) / (this.config.baseSpeed * this.config.boostMultiplier - this.config.baseSpeed * 0.5), 0, 1);
+        const ramp = THREE.MathUtils.clamp((speedRatio - this.trailVisibilityThreshold) / (1 - this.trailVisibilityThreshold), 0, 1);
+        for (let j = 0; j < 4; j++) {
+          flameGroups[j].updateMatrix(); trails[j].updateMatrix();
+          const parts = [flameGroups[j].children[0] as THREE.Mesh, flameGroups[j].children[1] as THREE.Mesh, trails[j]];
+          parts.forEach((part, k) => {
+            if (!root.visible || (k === 2 && ramp * this.trailMaxOpacity <= 0.02)) { meshes[k].setMatrixAt(i * 4 + j, hidden); return; }
+            if (k === 2) part.scale.z = THREE.MathUtils.lerp(this.trailMinLength, this.trailMaxLength, ramp) * (1 + this.trailJitterAmp * Math.sin(time * this.trailJitterFreq + j * 1.4));
+            part.updateMatrix();
+            combined.copy(root.matrix).multiply(frame);
+            if (k < 2) combined.multiply(flameGroups[j].matrix);
+            meshes[k].setMatrixAt(i * 4 + j, combined.multiply(part.matrix));
+          });
+        }
+      });
+      meshes.forEach(mesh => { mesh.instanceMatrix.needsUpdate = true; });
+    } };
+  }
+
+  private updateTrailMeshes(trails: THREE.Mesh[], speed: number, t: number): void {
     const speedRatio = THREE.MathUtils.clamp(
-      (this.currentSpeed - this.config.baseSpeed * 0.5) / (this.config.baseSpeed * this.config.boostMultiplier - this.config.baseSpeed * 0.5),
+      (speed - this.config.baseSpeed * 0.5) / (this.config.baseSpeed * this.config.boostMultiplier - this.config.baseSpeed * 0.5),
       0,
       1
     );
     const ramp = THREE.MathUtils.clamp((speedRatio - this.trailVisibilityThreshold) / (1 - this.trailVisibilityThreshold), 0, 1); // start showing >50% speed
     const opacity = THREE.MathUtils.lerp(0, this.trailMaxOpacity, ramp);
     const baseLength = THREE.MathUtils.lerp(this.trailMinLength, this.trailMaxLength, ramp);
-    const t = performance.now() * 0.001;
-
-    this.wingTrails.forEach((trail, idx) => {
+    trails.forEach((trail, idx) => {
       const mat = trail.material as THREE.MeshBasicMaterial;
       mat.opacity = opacity;
       trail.scale.setScalar(1);

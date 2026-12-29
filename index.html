@@ -7,9 +7,20 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 </head>
 <body>
+  <div id="death-star-credit" class="death-star-credit" hidden><details><summary>Autorzy modeli i licencje</summary><div class="credit-content">Model: <a href="https://sketchfab.com/3d-models/death-star-star-wars-3d5f01485e9e4e8b9d995d7764341afe" target="_blank" rel="noopener noreferrer">SebastianSosnowski</a> / <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-ND 4.0</a><span id="level-two-destroyer-credit" hidden> | Niszczyciel: <a href="https://sketchfab.com/3d-models/low-poly-imperial-star-destroyer-224ad417d1e246019fe35966a72e5125" target="_blank" rel="noopener noreferrer">Digital Sock</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="level-two-alternate-credit" hidden> | Niszczyciel z pierwszej planszy: <a href="https://sketchfab.com/3d-models/destructor-pesado-imperial-isd-1-9f33995184d44b23a9e954482d277b40" target="_blank" rel="noopener noreferrer">doclusifer2</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="battle-credit" hidden> | Fregata: <a href="https://sketchfab.com/3d-models/assault-frigate-model-3602f36759714da29d3a21d760aeaabc" target="_blank" rel="noopener noreferrer">flannelandfilm</a>; X-wing: <a href="https://sketchfab.com/3d-models/x-wing-starfighter-t-65c-a2-2397144aa2314e8fb03bf131d8f56af4" target="_blank" rel="noopener noreferrer">Alana G</a>; TIE/ln: <a href="https://sketchfab.com/3d-models/star-wars-tieln-fighter-79d9403f15334c129ea5454daffe6b5c" target="_blank" rel="noopener noreferrer">Daniel</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="venator-credit" hidden> | Venator: <a href="https://sketchfab.com/3d-models/venator-class-star-destroyer-5c2d88be90384395a2b4c23c7203e7d6" target="_blank" rel="noopener noreferrer">A308 Digital</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="cr90-credit" hidden> | CR90: <a href="https://sketchfab.com/3d-models/star-wars-cr90-corvette-6356d19e87494ad8b6f55d0f0e9ec8a7" target="_blank" rel="noopener noreferrer">Heataker</a> / <a href="https://sketchfab.com/licenses" target="_blank" rel="noopener noreferrer">Free Standard (NoAI)</a></span><span id="a-wing-credit" hidden> | A-wing: <a href="https://sketchfab.com/3d-models/a-wing-b13126de57c44f5388e80b411f47078e" target="_blank" rel="noopener noreferrer">StarWars-Universe / Andr&eacute; M&uuml;ller</a> / <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></span></div></details></div>
   <div id="crosshair"></div>
   <div id="enemy-icons" class="enemy-icons">
     <div id="enemy-icons-list" class="enemy-icons-list"></div>
+  </div>
+  <div id="ally-icons" class="ally-icons" role="group" aria-label="Skrzydłowi" hidden>
+    <div class="ally-icons-list">
+      <div class="ally-slot" role="img" hidden><span class="ally-number" aria-hidden="true">1</span><span class="ally-icon" aria-hidden="true"></span><span class="ally-health" aria-hidden="true"><span class="ally-health-fill"></span></span></div>
+      <div class="ally-slot" role="img" hidden><span class="ally-number" aria-hidden="true">2</span><span class="ally-icon" aria-hidden="true"></span><span class="ally-health" aria-hidden="true"><span class="ally-health-fill"></span></span></div>
+    </div>
+  </div>
+  <div id="ally-directions" aria-hidden="true">
+    <div class="ally-direction" hidden><svg class="ally-direction-arrow" viewBox="0 0 24 24"><path d="M4 15 12 7l8 8"/></svg><span>1</span></div>
+    <div class="ally-direction" hidden><svg class="ally-direction-arrow" viewBox="0 0 24 24"><path d="M4 15 12 7l8 8"/></svg><span>2</span></div>
   </div>
   <div id="mobile-ui">
     <div class="mobile-slot">
@@ -52,7 +63,7 @@
     </div>
   </div>
   <div id="fullscreen-button-wrapper">
-    <button id="fullscreen-btn" class="icon-btn fullscreen-btn icon-fullscreen" aria-label="Pełny ekran">
+    <button id="fullscreen-btn" class="icon-btn fullscreen-btn icon-fullscreen" aria-label="PeĹ‚ny ekran">
       <span class="sr-only">Pelny ekran</span>
     </button>
   </div>
@@ -63,6 +74,8 @@
     <button id="toggle-asteroid-highlight" class="toggle-btn">Podswietl asteroidy: OFF</button>
     <button id="trigger-asteroid-explosion" class="toggle-btn">Eksplozja asteroidy</button>
     <button id="toggle-music" class="toggle-btn">Muzyka: ON</button>
+    <button id="start-level-two" class="toggle-btn">Poziom 2: Gwiazda Smierci</button>
+    <button id="death-star-closeup" class="toggle-btn">Zblizenie Gwiazdy (gra trwa)</button>
     <div id="next-wave-controls" class="dev-wave-controls">
       <label class="dev-wave-label" for="next-wave-select">Nastepna fala</label>
       <select id="next-wave-select" class="dev-select">

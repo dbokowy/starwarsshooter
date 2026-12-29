@@ -15,7 +15,7 @@ export type SpaceDust = {
   update: (delta: number, playerPos: THREE.Vector3, playerVel: THREE.Vector3, playerForward: THREE.Vector3) => void;
 };
 
-export function setupLights(scene: THREE.Scene, enableShadows: boolean = true, sunDirection: THREE.Vector3 = new THREE.Vector3(0.4, 0.9, 0.3)): void {
+export function setupLights(scene: THREE.Scene, enableShadows: boolean = true, sunDirection: THREE.Vector3 = new THREE.Vector3(0.4, 0.9, 0.3)): THREE.DirectionalLight {
   scene.add(new THREE.HemisphereLight(0x406080, 0x080810, 0.9));
 
   const dir = sunDirection.clone().normalize();
@@ -32,6 +32,7 @@ export function setupLights(scene: THREE.Scene, enableShadows: boolean = true, s
   const rimLight = new THREE.DirectionalLight(0x6fc2ff, 0.4);
   rimLight.position.set(-40, -10, -60);
   scene.add(rimLight);
+  return keyLight;
 }
 
 export function createStarfield(scene: THREE.Scene, densityScale: number = 1): Starfield {
