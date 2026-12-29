@@ -1289,10 +1289,8 @@ function setLevelEnvironment(nextLevel: number): void {
   if (alternateCredit) alternateCredit.hidden = level !== 2 || !levelTwoAlternateDestroyerLoaded;
   const battleCredit = document.getElementById('battle-credit');
   if (battleCredit) battleCredit.hidden = level !== 2 || !backgroundBattle;
-  for (const key of ['venator', 'cr90']) {
-    const credit = document.getElementById(`${key}-credit`);
-    if (credit) credit.hidden = level !== 2 || !extraRebelShips.has(key);
-  }
+  const venatorCredit = document.getElementById('venator-credit');
+  if (venatorCredit) venatorCredit.hidden = level !== 2 || !extraRebelShips.has('venator');
   asteroids.forEach(ast => { ast.mesh.visible = level === 1; });
 }
 

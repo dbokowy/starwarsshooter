@@ -13,11 +13,11 @@ export const LEVEL_TWO_CAPITAL_LAYOUT = {
     { position: new THREE.Vector3(-1500, -1100, 0), size: 1100 }
   ],
   frigates: [
-    { position: new THREE.Vector3(3150, -500, -4250), size: 1150 }
+    { position: new THREE.Vector3(3150, -500, -4250), size: 1150 },
+    { position: new THREE.Vector3(2400, -800, -1000), size: 650 }
   ],
   additional: [
     { key: 'venator', path: 'venator-a308.glb', position: new THREE.Vector3(1500, 400, -3050), size: 1000 },
-    { key: 'cr90', path: 'cr90-heataker.glb', position: new THREE.Vector3(2400, -800, -1000), size: 650 },
     { key: 'venator-reinforcement', path: 'venator-a308.glb', position: new THREE.Vector3(1700, 300, 800), size: 1100 }
   ]
 };
@@ -198,7 +198,7 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
   const effects = createEffects(fighters.slice(0, perSide).map(fighter => fighter.root), group, effectFrame);
   // The frigate's named front hull faces +Z; its engine glows face -Z.
   const station = new THREE.Vector3(0, -1800, -8500);
-  const capitalShips = LEVEL_TWO_CAPITAL_LAYOUT.frigates.map(ship => ({ ...ship, position: ship.position.clone(), basePosition: ship.position.clone(), surfaceMeshes: fleets[2].parts.map(part => part.mesh) }));
+  const capitalShips = LEVEL_TWO_CAPITAL_LAYOUT.frigates.map((ship, index) => ({ ...ship, position: ship.position.clone(), basePosition: ship.position.clone(), surfaceMeshes: fleets[2].parts.map(part => part.mesh), surfaceInstanceId: index }));
   for (const ship of capitalShips) ship.yaw = Math.atan2(station.x - ship.position.x, station.z - ship.position.z);
   const shots = [];
   const shotGeometry = new THREE.CylinderGeometry(0.18, 0.18, 7, 5);

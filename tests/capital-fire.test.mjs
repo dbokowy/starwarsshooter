@@ -93,6 +93,20 @@ test('fast capital shots start and hit on the rendered ship surfaces', () => {
   assert.ok(effect.impacts.some(hit => hit.active && hit.position.distanceTo(end) < .01), 'visible impact meets the final position');
 });
 
+test('capital fire hits the intended hull when frigates share an instanced mesh', () => {
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(600, 240, 400), new THREE.MeshBasicMaterial(), 2);
+  mesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(500, 0, -4000));
+  mesh.setMatrixAt(1, new THREE.Matrix4().makeTranslation(1500, 0, -4000));
+  mesh.updateMatrixWorld(true);
+  const imperial = ship(-1500, 0, -4000);
+  const rebel = { ...ship(1500, 0, -4000), surfaceMeshes: [mesh], surfaceInstanceId: 1 };
+  const effect = battle.createCapitalFire({ getImperials: () => [imperial], getRebels: () => [rebel] });
+  let shot;
+  for (let frame = 0; frame < 100 && !shot; frame++) { effect.update(frame * .01, .01); shot = effect.shots.find(s => s.active); }
+  assert.ok(shot);
+  assert.ok(Math.abs(shot.end.x - 1200) < .01, 'impact reaches the second hull rather than the nearer instance');
+});
+
 test('moving hulls keep their impact anchored to their surface', () => {
   const hull = (x) => {const mesh=new THREE.Mesh(new THREE.BoxGeometry(600,240,400),new THREE.MeshBasicMaterial());mesh.position.set(x,0,-4000);mesh.updateMatrixWorld(true);return {position:mesh.position,size:1000,surfaceMeshes:[mesh]};};
   const imperial=hull(-1500), rebel=hull(1500), effect=battle.createCapitalFire({getImperials:()=>[imperial],getRebels:()=>[rebel]});

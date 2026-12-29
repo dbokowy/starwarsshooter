@@ -7,9 +7,9 @@ import * as light from '../src/death-star.js';
 const model = () => new THREE.Mesh(new THREE.BoxGeometry(2, 1, 3), new THREE.MeshStandardMaterial());
 const start = new THREE.Vector3(0, 0, 40).lerp(new THREE.Vector3(0, -1800, -8500), 1 / 3);
 
-test('one corvette and one frigate join two Venators around the player', () => {
-  assert.equal(layout.additional.filter(ship => ship.key === 'cr90').length, 1);
-  assert.equal(layout.frigates.length, 1);
+test('two frigates and two Venators surround the player without a CR90', () => {
+  assert.ok(layout.additional.every(ship => !/cr90|heataker/i.test(`${ship.key} ${ship.path}`)));
+  assert.equal(layout.frigates.length, 2);
   assert.equal(layout.additional.filter(ship => ship.path === 'venator-a308.glb').length, 2);
   const rebels = [...layout.frigates, ...layout.additional];
   for (const fleet of [layout.imperial, rebels]) {
@@ -90,15 +90,15 @@ test('level two sunlight is farther away, warmer and less intense', () => {
   assert.ok(warm.r > warm.g && warm.g > warm.b);
 });
 
-test('ships nearest the station and the corvette are well clear on opposite sides', () => {
+test('ships nearest the station and the replacement frigate are well clear on opposite sides', () => {
   const station = new THREE.Vector3(0, -1800, -8500);
   const imperial = layout.imperial[0], frigate = layout.frigates[0];
-  const corvette = layout.additional.find(ship => ship.key === 'cr90');
+  const replacement = layout.frigates[1];
   assert.ok(imperial.position.x <= -3000 && frigate.position.x >= 3000);
-  assert.ok(corvette.position.x >= 2300, 'corvette moves significantly to the right');
+  assert.ok(replacement.position.x >= 2300, 'replacement stays significantly to the right');
   for (const [ship, drift] of [[imperial, 0], [frigate, 100]]) {
     const conservativeRadius = ship.size * Math.sqrt(3) / 2 + drift;
     assert.ok(ship.position.distanceTo(station) - conservativeRadius > 4250, 'entire hull has clearance from the station');
   }
-  assert.equal(imperial.position.z, -4300); assert.equal(frigate.position.z, -4250); assert.equal(corvette.position.z, -1000);
+  assert.equal(imperial.position.z, -4300); assert.equal(frigate.position.z, -4250); assert.equal(replacement.position.z, -1000);
 });

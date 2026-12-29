@@ -76,8 +76,9 @@ export function createCapitalFire({ getImperials, getRebels, camera = null }) {
       aimPoint.copy(ship.position); aimPoint.y += ship.size * y;
       rayOrigin.copy(other.position); ray.set(rayOrigin, direction.subVectors(aimPoint, rayOrigin).normalize());
       const hits = ray.intersectObjects(ship.surfaceMeshes, true);
-      if (!hits.length) continue;
-      out.copy(hits[0].point); offset = out.clone().sub(ship.position); cache.set(other, offset); return true;
+      const hit = hits.find(item => ship.surfaceInstanceId === undefined || !item.object.isInstancedMesh || item.instanceId === ship.surfaceInstanceId);
+      if (!hit) continue;
+      out.copy(hit.point); offset = out.clone().sub(ship.position); cache.set(other, offset); return true;
     }
     cache.set(other, null); return false;
   }
