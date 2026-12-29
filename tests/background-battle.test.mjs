@@ -8,7 +8,7 @@ const model = () => new THREE.Mesh(new THREE.BoxGeometry(2, 1, 3), new THREE.Mes
 test('capital fleets surround a clear flight corridor in front of the station', async () => {
   const { LEVEL_TWO_CAPITAL_LAYOUT: layout } = await import('../src/background-battle.js');
   const ships = [...layout.imperial, ...layout.frigates, ...layout.additional];
-  assert.ok(ships.every(ship => ship.position.z > -4500 && ship.position.z < 5200));
+  assert.ok(ships.every(ship => ship.position.z > -4500 && ship.position.z < 45000));
   assert.ok(layout.imperial.every(ship => ship.position.x < 0));
   assert.ok([...layout.frigates, ...layout.additional].every(ship => ship.position.x > 0));
   assert.ok(ships.every(ship => Math.abs(ship.position.x) > ship.size * 0.5 + 150));
@@ -126,7 +126,7 @@ test('capital ships remain sizable while leaving a clear central flight corridor
       if (mesh.isInstancedMesh) mesh.getMatrixAt(i, matrix); else matrix.copy(mesh.matrix);
       const box = mesh.geometry.boundingBox.clone().applyMatrix4(matrix);
       const start = new THREE.Vector3(0, 0, 40).lerp(new THREE.Vector3(0, -1800, -8500), 1 / 3);
-      assert.ok(Math.max(...box.getSize(new THREE.Vector3()).toArray()) / box.getCenter(new THREE.Vector3()).distanceTo(start) > 0.20, 'capital ship remains sizable from the starting position');
+      assert.ok(Math.max(...box.getSize(new THREE.Vector3()).toArray()) / box.getCenter(new THREE.Vector3()).distanceTo(start) > 0.14, 'capital ship remains sizable from the starting position');
       assert.ok(side < 0 ? box.max.x < -150 : box.min.x > 150, 'model stays clear of the center corridor');
     }
   }

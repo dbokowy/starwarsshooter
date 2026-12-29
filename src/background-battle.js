@@ -22,6 +22,16 @@ export const LEVEL_TWO_CAPITAL_LAYOUT = {
   ]
 };
 
+// Expand the fleet around the station: this doubles both hull size and every
+// separation without changing the existing composition or ship models.
+const stationCenter = new THREE.Vector3(0, -1800, -8500);
+for (const ships of Object.values(LEVEL_TWO_CAPITAL_LAYOUT)) {
+  for (const ship of ships) {
+    ship.position.sub(stationCenter).multiplyScalar(2).add(stationCenter);
+    ship.size *= 2;
+  }
+}
+
 // For distant placements, keep the full rotated bounding box behind the flight limit.
 function safeBackgroundScale(fleet, position, yaw, requestedSize) {
   const scale = fleet.scale * requestedSize;
