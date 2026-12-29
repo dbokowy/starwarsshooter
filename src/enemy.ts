@@ -5,11 +5,14 @@ import { Bullet } from './types.js';
 import { PlayerController } from './player.js';
 import { ExplosionManager } from './explosions.js';
 import { getApproachOrigin } from './enemy-approach.js';
+import { createEnemyVisualState, updateEnemyVisuals } from './enemy-visuals.js';
 
 type EnemyShip = {
   type: EnemyType;
   archetype: EnemyArchetype;
   root: THREE.Object3D;
+  model: THREE.Object3D;
+  visualState: ReturnType<typeof createEnemyVisualState>;
   velocity: THREE.Vector3;
   orbitAngle: number;
   radiusOffset: number;
@@ -274,6 +277,8 @@ export class EnemySquadron {
         type,
         archetype,
         root,
+        model,
+        visualState: createEnemyVisualState(),
         velocity: new THREE.Vector3(),
         orbitAngle: angle,
         radiusOffset: THREE.MathUtils.randFloatSpread(24),
@@ -384,6 +389,7 @@ export class EnemySquadron {
       if (!isIdle) {
         this.updateMovement(enemy, delta, attackPos, obstacles, attackPos !== playerPos, closeCombat);
         this.updateOrientation(enemy, attackPos);
+        if (enemy.model && enemy.visualState) updateEnemyVisuals(enemy.model, enemy.root, enemy.velocity, enemy.visualState, delta);
       }
       if (showBars) {
         this.updateHealthBar(enemy, camera, playerPos);

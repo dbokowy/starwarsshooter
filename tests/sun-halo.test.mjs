@@ -45,4 +45,5 @@ test('level-two sun core blends smoothly into the halo without a hard alpha edge
   const levels=[0,.55,.72,.84,.93,.99].map(sample);
   assert.ok(levels[0]===255 && levels[1]>levels[2] && levels[2]>levels[3] && levels[3]>levels[4] && levels[4]>levels[5]);
   assert.equal(material.map.magFilter,THREE.LinearFilter);
+  assert.ok(sample(.1) < sample(0) && sample(.25) < sample(.1) && sample(.4) < sample(.25), 'light falls off gradually from the center, with no solid disc');
 });

@@ -29,9 +29,10 @@ function makeSunDiscTexture() {
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const radius = Math.hypot((x + 0.5) / size * 2 - 1, (y + 0.5) / size * 2 - 1);
     const i = (y * size + x) * 4;
-    const t = THREE.MathUtils.clamp((radius - .45) / .55, 0, 1);
-    const fade = (1 - t) * (1 - t) * (1 + 2 * t);
-    pixels[i] = 255; pixels[i + 1] = Math.round(255 - 30 * t); pixels[i + 2] = Math.round(255 - 85 * t);
+    const t = THREE.MathUtils.clamp(radius, 0, 1);
+    const edge = Math.max(0, 1 - t * t);
+    const fade = Math.exp(-2.2 * t * t) * edge;
+    pixels[i] = 255; pixels[i + 1] = Math.round(255 - 18 * t); pixels[i + 2] = Math.round(255 - 65 * t);
     pixels[i + 3] = Math.round(255 * fade);
   }
   const texture = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat);
@@ -56,7 +57,7 @@ export function prepareLevelTwoSun(sun) {
     depthTest: false, depthWrite: false, fog: false, toneMapped: false
   }));
   disc.name = 'level-two-sun-disc';
-  disc.scale.set(diameter * 1.65, diameter * 1.65, 1);
+  disc.scale.set(diameter * 2.4, diameter * 2.4, 1);
   disc.renderOrder = -1000;
   sun.remove(core); sun.add(disc);
   core.geometry.dispose(); core.material.dispose();
