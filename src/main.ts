@@ -144,27 +144,28 @@ function updateAllyDirectionIndicators(): void {
   const rect = renderer.domElement.getBoundingClientRect();
   const hudRect = document.getElementById('hud')?.getBoundingClientRect();
   const panels = [enemyIconsContainer, allyIconsContainer];
+  const markerMargin = Math.min(52, rect.width / 4, rect.height / 4);
   let previousX = Infinity, previousY = Infinity;
   for (const target of targets) {
     const node = allyDirections[target.index]; if (!node) continue;
     if (!target.active) { node.hidden = true; continue; }
     target.root.getWorldPosition(allyIndicatorWorld);
-    const marker = getAllyEdgeIndicator(camera, allyIndicatorWorld, rect.width, rect.height);
+    const marker = getAllyEdgeIndicator(camera, allyIndicatorWorld, rect.width, rect.height, markerMargin);
     if (!marker) { node.hidden = true; continue; }
     let x = marker.x + rect.left, y = marker.y + rect.top;
     // Keep the small arrows out of the existing HUD panels.
-    if (hudRect && y >= hudRect.top - 10 && x > hudRect.left - 12 && x < hudRect.right + 12) y = hudRect.top - 16;
+    if (hudRect && y >= hudRect.top - 22 && x > hudRect.left - 22 && x < hudRect.right + 22) y = hudRect.top - 26;
     for (const panel of panels) {
       if (!panel || panel.hidden) continue;
       const area = panel.getBoundingClientRect();
-      if (x > area.left - 12 && x < area.right + 12 && y > area.top - 12 && y < area.bottom + 12) y = Math.min(rect.bottom - 36, area.bottom + 16);
+      if (x > area.left - 22 && x < area.right + 22 && y > area.top - 22 && y < area.bottom + 22) y = Math.min(rect.bottom - markerMargin, area.bottom + 26);
     }
     // Keep two wingmen distinguishable when their bearings nearly coincide.
-    if (Math.hypot(x - previousX, y - previousY) < 26) {
-      if (marker.x <= 37 || marker.x >= rect.width - 37) {
-        y = y + 28 <= rect.bottom - 36 ? y + 28 : y - 28;
+    if (Math.hypot(x - previousX, y - previousY) < 50) {
+      if (marker.x <= markerMargin + 1 || marker.x >= rect.width - markerMargin - 1) {
+        y = y + 52 <= rect.bottom - markerMargin ? y + 52 : y - 52;
       } else {
-        x = x + 28 <= rect.right - 36 ? x + 28 : x - 28;
+        x = x + 52 <= rect.right - markerMargin ? x + 52 : x - 52;
       }
     }
     previousX = x; previousY = y;

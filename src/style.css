@@ -127,13 +127,15 @@ canvas {
 .ally-health-fill { display: block; width: 100%; height: 100%; background: #ff7770; transform-origin: left center; transition: transform .18s ease, background-color .18s ease; }
 .ally-health-fill.critical { background: #ffb264; }
 .ally-slot.down .ally-health-fill { transform: scaleX(0); }
-.ally-direction { position: fixed; z-index: 14; display: flex; flex-direction: column; align-items: center;
-  color: rgba(255, 154, 140, .8); pointer-events: none; transform: translate(-50%, -50%);
-  filter: drop-shadow(0 0 3px rgba(255, 110, 93, .35)); }
+.ally-direction { position: fixed; z-index: 21; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; width: 44px; height: 44px; box-sizing: border-box;
+  border: 1px solid rgba(255, 156, 142, .68); border-radius: 50%;
+  background: rgba(12, 8, 15, .82); color: #ffd1c4; pointer-events: none; transform: translate(-50%, -50%);
+  box-shadow: 0 0 10px rgba(255, 104, 93, .28); }
 .ally-direction[hidden] { display: none; }
-.ally-direction-arrow { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8;
+.ally-direction-arrow { width: 29px; height: 29px; fill: none; stroke: currentColor; stroke-width: 2.5;
   stroke-linecap: round; stroke-linejoin: round; }
-.ally-direction > span { margin-top: -3px; font: 600 9px / 1 sans-serif; }
+.ally-direction > span { margin-top: -5px; font: 700 11px / 1 sans-serif; }
 .ally-icon {
   display: block;
   width: 53px;
@@ -144,14 +146,18 @@ canvas {
   filter: drop-shadow(0 0 10px rgba(255, 104, 100, 0.6));
   transition: background-color .35s ease, opacity .35s ease, filter .35s ease;
 }
-.ally-slot.down .ally-icon { background-color: #5a292d; opacity: .35; filter: none; }
-.ally-slot.down::after {
+.ally-slot.down .ally-icon { background-color: #da6b68; opacity: .7; filter: none; }
+.ally-slot.down::before, .ally-slot.down::after {
   content: '';
   position: absolute;
-  left: 10%; right: 10%; top: 18px; height: 2px;
-  background: rgba(255, 117, 111, .7);
+  z-index: 2;
+  left: 10%; right: 10%; top: 17px; height: 3px;
+  border-radius: 2px;
+  background: #ffb9aa;
+  box-shadow: 0 0 3px #16070c;
   transform: rotate(-28deg);
 }
+.ally-slot.down::before { transform: rotate(28deg); }
 
 #hud {
   position: fixed;
@@ -919,7 +925,7 @@ body.is-touch .ally-icons {
   background: rgba(22, 6, 12, .35);
 }
 body.is-touch .ally-icon { width: 43px; height: 29px; }
-body.is-touch .ally-slot.down::after { top: 14px; }
+body.is-touch .ally-slot.down::before, body.is-touch .ally-slot.down::after { top: 13px; }
 body.is-touch .ally-health { width: 35px; }
 
 body.is-touch #hud .bar {
