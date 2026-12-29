@@ -13,8 +13,7 @@ export const LEVEL_TWO_CAPITAL_LAYOUT = {
     { position: new THREE.Vector3(-1500, -1100, 0), size: 1100 }
   ],
   frigates: [
-    { position: new THREE.Vector3(3150, -500, -4250), size: 1150 },
-    { position: new THREE.Vector3(2400, -800, -1000), size: 650 }
+    { position: new THREE.Vector3(3150, -500, -4250), size: 1150 }
   ],
   additional: [
     { key: 'venator', path: 'venator-a308.glb', position: new THREE.Vector3(1500, 400, -3050), size: 1000 },

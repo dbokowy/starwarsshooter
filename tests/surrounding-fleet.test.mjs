@@ -11,7 +11,7 @@ test('capital ships double in size and distance from the Death Star while spread
   const station = new THREE.Vector3(0, -1800, -8500);
   const original = [
     [-3100, -400, -4300, 1150], [-1650, 300, -2100, 1250], [-1500, -1100, 0, 1100],
-    [3150, -500, -4250, 1150], [2400, -800, -1000, 650],
+    [3150, -500, -4250, 1150],
     [1500, 400, -3050, 1000], [1700, 300, 800, 1100]
   ];
   const ships = [...layout.imperial, ...layout.frigates, ...layout.additional];
@@ -27,9 +27,9 @@ test('capital ships double in size and distance from the Death Star while spread
   }
 });
 
-test('two frigates and two Venators remain spread around the battle without a CR90', () => {
+test('one frigate and two Venators remain spread around the battle without a CR90', () => {
   assert.ok(layout.additional.every(ship => !/cr90|heataker/i.test(`${ship.key} ${ship.path}`)));
-  assert.equal(layout.frigates.length, 2);
+  assert.equal(layout.frigates.length, 1);
   assert.equal(layout.additional.filter(ship => ship.path === 'venator-a308.glb').length, 2);
   const rebels = [...layout.frigates, ...layout.additional];
   for (const fleet of [layout.imperial, rebels]) {
@@ -110,15 +110,13 @@ test('level two sunlight is farther away, warmer and less intense', () => {
   assert.ok(warm.r > warm.g && warm.g > warm.b);
 });
 
-test('ships nearest the station and the replacement frigate are well clear on opposite sides', () => {
+test('ships nearest the station remain well clear on opposite sides', () => {
   const station = new THREE.Vector3(0, -1800, -8500);
   const imperial = layout.imperial[0], frigate = layout.frigates[0];
-  const replacement = layout.frigates[1];
   assert.ok(imperial.position.x <= -3000 && frigate.position.x >= 3000);
-  assert.ok(replacement.position.x >= 2300, 'replacement stays significantly to the right');
   for (const [ship, drift] of [[imperial, 0], [frigate, 100]]) {
     const conservativeRadius = ship.size * Math.sqrt(3) / 2 + drift;
     assert.ok(ship.position.distanceTo(station) - conservativeRadius > 4250, 'entire hull has clearance from the station');
   }
-  assert.equal(imperial.position.z, -100); assert.equal(frigate.position.z, 0); assert.equal(replacement.position.z, 6500);
+  assert.equal(imperial.position.z, -100); assert.equal(frigate.position.z, 0);
 });

@@ -37,9 +37,9 @@ test('station key light retains its direction with lower intensity', () => {
   assert.deepEqual(light.position.toArray(), [480, 185.4, -401.40000000000003]);
 });
 
-test('both rebel frigates stay to the right in the battle area', () => {
+test('one rebel frigate stays to the right in the battle area', () => {
   const battle = createBackgroundBattle({ xwing: model(), tie: model(), frigate: model() });
-  assert.equal(battle.capitalShips.length, 2);
+  assert.equal(battle.capitalShips.length, 1);
   for (const time of [0, 5, 25, 100]) {
     battle.update(time);
     assert.ok(battle.capitalShips.every(ship => ship.position.z > -4500 && ship.position.x > 0));
@@ -214,7 +214,7 @@ test('capital ships are spread on both sides in front of the station', async () 
   const { LEVEL_TWO_CAPITAL_LAYOUT } = await import('../src/background-battle.js');
   const { imperial, frigates, additional } = LEVEL_TWO_CAPITAL_LAYOUT;
   assert.equal(imperial.length, 3);
-  assert.equal(frigates.length, 2);
+  assert.equal(frigates.length, 1);
   assert.equal(additional.length, 2);
   assert.ok(imperial.every(ship => ship.position.x < 0));
   assert.ok([...frigates, ...additional].every(ship => ship.position.x > 0));
