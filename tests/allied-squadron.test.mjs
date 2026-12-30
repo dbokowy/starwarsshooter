@@ -125,26 +125,20 @@ test('the status reports arrival until the wingman reaches formation', () => {
   assert.equal(allies.getStatus()[0].arriving, false);
 });
 
-test('the first-level wingman preview flies in and exits without combat', () => {
-  const scene = new THREE.Scene(), player = new THREE.Object3D();
-  const hostile = { root: new THREE.Object3D(), boundingRadius: 6 }; let hits = 0;
-  const allies = createAlliedSquadron({ scene, player, model: makeModel(), getTargets: () => [hostile], hitTarget: () => hits++ });
-  allies.startIntro(); allies.update(.05, 0);
-  assert.equal(allies.activeCount, 1);
-  assert.ok(allies.getCombatRoots()[0].position.z > 40);
-  assert.ok(allies.getIntroFocus(), 'the camera has a moving subject');
-  for (let t=.05;t<7;t+=.05) allies.update(.05,t);
-  assert.equal(allies.activeCount, 0); assert.equal(hits, 0);
-  assert.equal(allies.getIntroFocus(), null);
-});
-
-test('a slow frame rate still lets the introduction reach formation before it ends', () => {
+test('wingmen are unavailable on level one, including after returning from level two', () => {
   const scene = new THREE.Scene(), player = new THREE.Object3D();
   const allies = createAlliedSquadron({ scene, player, model: makeModel(), getTargets: () => [], hitTarget: () => {} });
-  allies.startIntro();
-  for (let t=0;t<4;t++) allies.update(1,t);
-  assert.ok(allies.introActive);
-  assert.ok(allies.getCombatRoots()[0].position.z < -20, 'arrival completes within the presentation');
+  assert.equal(allies.startIntro, undefined, 'level-one cameo cannot be started');
+  for (const wave of [1, 3, 6]) {
+    allies.setEncounter(1, wave); allies.update(.1, wave);
+    assert.equal(allies.activeCount, 0); assert.equal(allies.group.visible, false);
+    assert.equal(allies.getCombatRoots().length, 0);
+  }
+  allies.setEncounter(2, 1); allies.update(.1, 1);
+  assert.equal(allies.activeCount, 1); assert.equal(allies.group.visible, true);
+  allies.setEncounter(1, 1); allies.update(.1, 2);
+  assert.equal(allies.activeCount, 0); assert.equal(allies.group.visible, false);
+  assert.equal(allies.activeShots, 0);
 });
 
 test('arrival and formation do not teleport when the player changes position abruptly', () => {

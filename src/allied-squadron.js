@@ -124,7 +124,7 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
     formationAnchor.lerpVectors(before.position, after.position, blend);
     formationHeading.copy(before.rotation).slerp(after.rotation, blend);
   }
-  let deployedCount = 0, introOnly = false, introElapsed = 0;
+  let deployedCount = 0;
   function aimAt(target, origin) {
     aimPoint.copy(target.root.position);
     if (target.velocity) {
@@ -179,12 +179,11 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
 
   function setEncounter(level, wave) {
     const count = level === 2 ? (wave >= 3 ? 2 : 1) : 0;
-    const previousCount = deployedCount, wasIntro = introOnly;
+    const previousCount = deployedCount;
     if (!count || !previousCount) { historyHead = 0; historyCount = 0; historyTime = 0; lastHistoryTime = -Infinity; playerSpeed = 0; playerVelocity.set(0, 0, 0); }
-    introOnly = false; introElapsed = 0;
     for (const shot of shots) { shot.target = null; shot.mesh.visible = false; }
     ships.forEach((ship, i) => {
-      const keepFlying = level === 2 && !wasIntro && i < previousCount && i < count && ship.alive && ship.initialized;
+      const keepFlying = level === 2 && i < previousCount && i < count && ship.alive && ship.initialized;
       ship.effects?.reset?.(); ship.nextFire = 0.12 + i * 0.12;
       if (!keepFlying) { ship.initialized = false; ship.arrivalProgress = 0; ship.velocity.set(0, 0, 0); }
       ship.targetRoot = null; ship.returning = false; ship.health = maxHealth; ship.alive = true; ship.fill.scale.x = 1; ship.fill.position.x = 0;
@@ -197,21 +196,12 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
     onStatusChange(getStatus());
   }
 
-  function startIntro() { setEncounter(1, 1); setEncounter(2, 1); introOnly = true; introElapsed = 0; }
-  function getIntroFocus() {
-    const ship = ships[0];
-    if (!introOnly || !ship.initialized || !ship.alive) return null;
-    return { lookTarget: ship.root.position.clone(), cameraPos: ship.root.position.clone().add(new THREE.Vector3(-18, 12, 35).applyQuaternion(player.quaternion)),
-      cameraUp: new THREE.Vector3(0, 1, 0).applyQuaternion(player.quaternion).normalize() };
-  }
-
   function update(delta, time) {
     if (!deployedCount) return;
     // Keep shots and enemies on the same clock even when a frame is slow.
     const dt = Math.min(Math.max(delta, 0), 1.5);
     recordPlayerFlight(dt);
-    if (introOnly && (introElapsed += dt) >= 5.5) { setEncounter(1, 1); return; }
-    const targets = introOnly ? [] : getTargets();
+    const targets = getTargets();
     for (let i = 0; i < deployedCount; i++) {
       const ship = ships[i];
       if (!ship.alive) continue;
@@ -356,10 +346,9 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
   }
 
   setEncounter(1, 1);
-  return { group, setEncounter, startIntro, getIntroFocus, update, takeDamage, getStatus,
+  return { group, setEncounter, update, takeDamage, getStatus,
     getIndicatorTargets: () => indicatorTargets,
     getCombatRoots: () => ships.slice(0, deployedCount).filter(ship => ship.alive).map(ship => ship.root),
-    get introActive() { return introOnly; },
     get activeCount() { return ships.slice(0, deployedCount).filter(ship => ship.alive).length; },
     get activeShots() { return shots.filter(shot => shot.mesh.visible).length; } };
 }

@@ -178,7 +178,19 @@ export function createDebrisField({ models, player, camera, origin: startPositio
 // A transition back to level one during loading never attaches the field.
 export function createDebrisController({ loader, scene, player, camera, assetPath, mobile = false, onError = console.warn }) {
   const models = new Map();
+  const pendingModels = new Map();
   let active = false, field = null, loading = null, startPosition = null;
+  function getModel(key) {
+    if (models.has(key)) return Promise.resolve(models.get(key));
+    if (pendingModels.has(key)) return pendingModels.get(key);
+    const spec = DEBRIS_MODELS.find(item => item.key === key);
+    if (!spec) return Promise.reject(new Error(`Unknown debris model: ${key}`));
+    const request = loader.loadAsync(`${assetPath}/meshy-debris/${spec.path}`)
+      .then(gltf => { models.set(key, gltf.scene); return gltf.scene; })
+      .finally(() => pendingModels.delete(key));
+    pendingModels.set(key, request);
+    return request;
+  }
   function setActive(enabled) {
     active = !!enabled;
     if (!active) { if (field) { field.group.visible = false; field.update(); } return Promise.resolve(null); }
@@ -192,10 +204,7 @@ export function createDebrisController({ loader, scene, player, camera, assetPat
     loading = (async () => {
       for (const spec of DEBRIS_MODELS) {
         if (!active) return null;
-        if (!models.has(spec.key)) {
-          const gltf = await loader.loadAsync(`${assetPath}/meshy-debris/${spec.path}`);
-          models.set(spec.key, gltf.scene);
-        }
+        await getModel(spec.key);
         if (!active) return null;
         field.addModel(spec.key, models.get(spec.key));
         if (!field.group.parent) scene.add(field.group);
@@ -204,7 +213,7 @@ export function createDebrisController({ loader, scene, player, camera, assetPat
     })().catch(error => { onError('Could not load battle debris:', error); return null; }).finally(() => { loading = null; });
     return loading;
   }
-  return { setActive, update: time => { if (active && field) field.update(time); },
+  return { getModel, setActive, update: time => { if (active && field) field.update(time); },
     hitPlayer: (from, to, radius) => active && field ? field.hitPlayer(from, to, radius) : null,
     get field() { return field; } };
 }

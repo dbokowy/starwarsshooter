@@ -129,7 +129,7 @@ test('the first wreck becomes visible while later types are still loading', asyn
   } };
   const controller = createDebrisController({ loader, scene, player, camera, assetPath: '/assets' });
   const pending = controller.setActive(true);
-  await Promise.resolve(); await Promise.resolve();
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls, 2);
   assert.equal(scene.children.length, 1);
   assert.equal(controller.field.meshes.length, 1, 'first type is ready without waiting for all assets');
@@ -203,4 +203,12 @@ test('optimized GLBs keep the textured models within the geometry and file-size 
     const imageIndex = gltf.textures[colorIndex]?.source;
     assert.ok(Number.isInteger(imageIndex) && gltf.images[imageIndex], `${spec.key} color texture points to an image`);
   }
+});
+
+test('explosion debris and battlefield share an in-flight model request', async () => {
+  const {player,camera}=setup(),scene=new THREE.Scene();let calls=0,release;
+  const loader={loadAsync:()=>{calls++;return new Promise(resolve=>{release=()=>resolve({scene:fakeModel()});});}};
+  const controller=createDebrisController({loader,scene,player,camera,assetPath:'/assets'});
+  const a=controller.getModel('tie-wing'),b=controller.getModel('tie-wing');assert.equal(calls,1);
+  release();assert.equal(await a,await b);assert.equal(await controller.getModel('tie-wing'),await a);assert.equal(calls,1);
 });

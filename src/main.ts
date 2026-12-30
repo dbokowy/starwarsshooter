@@ -17,6 +17,7 @@ import { createBackgroundBattle, createImperialCapitalShips, createRebelCapitalS
 import { capitalFleetSpeed, createCapitalFleetMotion } from './capital-fleet-motion.js';
 import { createAmbientSquadrons } from './ambient-squadrons.js';
 import { createDebrisController } from './debris-field.js';
+import { createExplosionDebris } from './explosion-debris.js';
 import { createDestroyedCapitalController } from './destroyed-capital.js';
 import { createNebulaBackdrop } from './nebula-backdrop.js';
 import { createAlliedSquadron } from './allied-squadron.js';
@@ -69,6 +70,7 @@ const gestureEvents = ['pointerdown', 'touchstart', 'touchend', 'click'];
 
 const player = new PlayerController(loader, scene, PLAYER_CONFIG, PLAY_AREA, listener);
 const debrisController = createDebrisController({ loader: new GLTFLoader(), scene, player: player.root, camera, assetPath: ASSETS_PATH, mobile: IS_MOBILE });
+const explosionDebris = createExplosionDebris({ scene, getModel: debrisController.getModel, mobile: IS_MOBILE });
 const destroyedCapital = createDestroyedCapitalController({ loader: new GLTFLoader(), scene, player: player.root, assetPath: ASSETS_PATH, mobile: IS_MOBILE });
 const nebulaBackdrop = createNebulaBackdrop({ scene, camera, loader: new GLTFLoader(), url: `${ASSETS_PATH}/space-nebula-hdri-panorama-360-skydome.glb` });
 let debrisStartTimer: number | null = null;
@@ -111,7 +113,8 @@ const cameraRigController = new CameraRigController(CAMERA_RIG, renderer.domElem
 const frustum = new THREE.Frustum();
 const projScreenMatrix = new THREE.Matrix4();
 const explosions = new ExplosionManager(loader, scene, ASSETS_PATH, listener, renderer.capabilities.getMaxAnisotropy());
-const enemies = new EnemySquadron(loader, scene, ASSETS_PATH, explosions, IS_MOBILE);
+const enemies = new EnemySquadron(loader, scene, ASSETS_PATH, explosions, IS_MOBILE,
+  (position, radius, velocity) => explosionDebris.spawn(position, radius, velocity));
 const prevPlayerPos = new THREE.Vector3();
 const playerDrift = new THREE.Vector3();
 const tmpCamOffset = new THREE.Vector3();
@@ -414,7 +417,7 @@ function update() {
   player.updateBullets(delta);
   if (gameStarted && !player.isDestroyed()) {
     enemies.update(delta, player, camera, buildObstacles(), now, onPlayerHit, onEnemyDestroyed, showEnemyBars, level === 2 ? alliedSquadron?.getCombatRoots() : undefined, level === 2, onAllyHit);
-    if ((level === 2 || alliedSquadron?.introActive) && gameStarted && !player.isDestroyed()) alliedSquadron?.update(delta, elapsed);
+    if (level === 2) alliedSquadron?.update(delta, elapsed);
     if (followingWaveArrival) {
       const progress = (now - waveArrivalStarted) / waveArrivalDurationMs;
       const view = now < arrivalFocusUntil ? waveArrivalView(enemies.getEnemyRoots(), player.root.position, progress) : null;
@@ -489,6 +492,7 @@ function update() {
   updateCrosshair();
   updateAllyDirectionIndicators();
   explosions.update(delta);
+  explosionDebris.update(delta);
 
   hud.updateHealth(player.health, PLAYER_CONFIG.maxHealth);
   hud.updateSpeed(player.currentSpeed, PLAYER_CONFIG.baseSpeed, PLAYER_CONFIG.boostMultiplier, player.getBoostRegenRatio());
@@ -795,6 +799,8 @@ function ensureAlliedSquadron(): void {
 }
 
 function startGame(): void {
+  explosionDebris.clear();
+  void explosionDebris.preload();
   arrivalControlLocked = false;
   arrivalFocusUntil = 0; followingWaveArrival = false; arrivalFocusTarget = null; arrivalFocusCamera = null; arrivalFocusUp = null; arrivalFocusQueued = null;
   seenEnemyTypes.clear();
@@ -1591,6 +1597,7 @@ async function startLevelTwo(): Promise<void> {
   enemies.setActive(false);
   enemies.setFireEnabled(false);
   player.reset();
+  explosionDebris.clear();
   moveFlightTowardBackdrop(player.root, deathStar);
   setLevelEnvironment(2);
   wave = 1;
