@@ -1,14 +1,23 @@
 ﻿import * as THREE from 'three';
 
 const cameraSpace = new THREE.Vector3();
+const playerSpace = new THREE.Vector3();
+const playerInverse = new THREE.Quaternion();
+
+// The chase camera sits behind the player, so its frustum alone cannot tell
+// whether a wingman has fallen behind the player's ship.
+export function isAllyBehindPlayer(playerPosition, playerRotation, worldPosition) {
+  playerInverse.copy(playerRotation).invert();
+  return playerSpace.copy(worldPosition).sub(playerPosition).applyQuaternion(playerInverse).z > 0;
+}
 
 // A direction at the viewport edge; camera-space x/y are intentionally not
 // flipped for targets behind the camera, so the arrow points toward the turn.
-export function getAllyEdgeIndicator(camera, worldPosition, width, height, margin = 36) {
+export function getAllyEdgeIndicator(camera, worldPosition, width, height, margin = 36, force = false) {
   if (!(width > 0 && height > 0)) return null;
   cameraSpace.copy(worldPosition).applyMatrix4(camera.matrixWorldInverse);
   const depth = -cameraSpace.z, projection = camera.projectionMatrix.elements;
-  if (depth >= camera.near && depth <= camera.far) {
+  if (!force && depth >= camera.near && depth <= camera.far) {
     const x = projection[0] * cameraSpace.x / depth, y = projection[5] * cameraSpace.y / depth;
     if (Math.abs(x) <= 1 && Math.abs(y) <= 1) return null;
   }

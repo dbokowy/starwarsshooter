@@ -41,3 +41,19 @@ test('indicator identity survives the loss of the first of two deployed wingmen'
   assert.deepEqual(targets.map(t=>[t.index,t.active]),[[0,false],[1,true]]);
   allies.setEncounter(1,1);assert.ok(targets.every(t=>!t.active));
 });
+
+
+test('a living wingman behind the player keeps a bearing even when the chase camera sees it', async () => {
+  const { getAllyEdgeIndicator, isAllyBehindPlayer } = await import('../src/ally-indicators.js');
+  const playerPosition = new THREE.Vector3(0, 0, -50);
+  const playerRotation = new THREE.Quaternion();
+  const behind = new THREE.Vector3(-15, 0, -35);
+  const ahead = new THREE.Vector3(-15, 0, -70);
+  assert.equal(isAllyBehindPlayer(playerPosition, playerRotation, behind), true);
+  assert.equal(isAllyBehindPlayer(playerPosition, playerRotation, ahead), false);
+  assert.equal(getAllyEdgeIndicator(camera, behind, W, H, M), null, 'behind player can still be in camera view');
+  const marker = getAllyEdgeIndicator(camera, behind, W, H, M, true);
+  assert.ok(marker && Math.abs(marker.x - M) < .01, 'forced marker points to the bearing');
+  const turned = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), Math.PI / 2);
+  assert.equal(isAllyBehindPlayer(playerPosition, turned, playerPosition.clone().add(new THREE.Vector3(20,0,0))), true);
+});

@@ -33,7 +33,7 @@ test('background formations use instancing, begin spread out and move', () => {
 });
 test('station key light retains its direction with lower intensity', () => {
   const light = createDeathStarLight();
-  assert.equal(light.intensity, 0.32);
+  assert.ok(Math.abs(light.intensity - 0.32 * 0.7 * 1.15) < 1e-10);
   assert.deepEqual(light.position.toArray(), [480, 185.4, -401.40000000000003]);
 });
 
@@ -61,31 +61,31 @@ test('imperial capital fleet shares its source and stays to the left of the stat
   const { createImperialCapitalShips } = await import('../src/background-battle.js');
   const fleet = createImperialCapitalShips(model());
   assert.equal(fleet.group.visible, false);
-  assert.equal(fleet.ships.length, 3);
+  assert.equal(fleet.ships.length, 2);
   assert.ok(fleet.ships.every(ship => ship.position.x < 0 && ship.position.z > -4500));
   const meshes = fleet.group.children.filter(child => child.isMesh);
-  assert.equal(meshes.length, 3);
+  assert.equal(meshes.length, 2);
   assert.ok(meshes.every(mesh => mesh.geometry === meshes[0].geometry && mesh.frustumCulled));
 });
 
-test('imperial fleet uses two matching ships and one different ship in the battle area', async () => {
+test('imperial fleet omits the indicated first-map variant while retaining the other two ships', async () => {
   const { createImperialCapitalShips, LEVEL_TWO_CAPITAL_LAYOUT } = await import('../src/background-battle.js');
   const standard = model();
   const variant = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 4), new THREE.MeshBasicMaterial({ color: 0xff0000 }));
   const fleet = createImperialCapitalShips(standard, variant);
   const meshes = fleet.group.children.filter(child => child.isMesh);
-  assert.equal(meshes.length, 3);
+  assert.equal(meshes.length, 2);
   assert.equal(meshes[0].geometry, meshes[1].geometry);
-  assert.notEqual(meshes[1].geometry, meshes[2].geometry);
-  assert.equal(fleet.ships.length, 3);
+  assert.equal(fleet.ships.length, 2);
+  assert.deepEqual(fleet.ships.map(ship => ship.layoutIndex), [0,2]);
   for (const mesh of meshes) {
     mesh.geometry.computeBoundingBox();
     assert.ok(mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrix).max.z > -4500);
   }
   const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3();
-  matrix.copy(meshes[2].matrix); matrix.decompose(position, rotation, scale);
-  const bow = new THREE.Vector3(0, 0, 1).applyQuaternion(rotation).setY(0).normalize();
-  const opposingFleet = LEVEL_TWO_CAPITAL_LAYOUT.frigates.reduce((center, ship) => center.add(ship.position), new THREE.Vector3()).multiplyScalar(1 / LEVEL_TWO_CAPITAL_LAYOUT.frigates.length).sub(fleet.ships[0].position).setY(0).normalize();
+  matrix.copy(meshes[1].matrix); matrix.decompose(position, rotation, scale);
+  const bow = new THREE.Vector3(1, 0, 0).applyQuaternion(rotation).setY(0).normalize();
+  const opposingFleet = LEVEL_TWO_CAPITAL_LAYOUT.frigates.reduce((center, ship) => center.add(ship.position), new THREE.Vector3()).multiplyScalar(1 / LEVEL_TWO_CAPITAL_LAYOUT.frigates.length).sub(fleet.ships[1].position).setY(0).normalize();
   assert.ok(bow.dot(opposingFleet) > 0.95);
 });
 
@@ -94,12 +94,14 @@ test('background fighters maneuver and exchange visual fire with each other', ()
   const initial = battle.fighters.map(fighter => fighter.position.clone());
   battle.update(1);
   assert.ok(battle.fighters.every((fighter, i) => fighter.position.distanceTo(initial[i]) > 1));
-  for (let t = 0; t < 10; t += 0.25) {
-    battle.update(t);
+  let visibleShots = 0;
+  for (let t = 1.05; t < 10; t += 0.05) {
+    battle.update(t, .05);
     assert.ok(battle.fighters.every(fighter => Number.isFinite(fighter.position.z)));
     assert.ok(battle.shots.every(shot => Number.isFinite(shot.position.z)));
+    if (battle.shots.some(s => s.visible)) visibleShots++;
   }
-  assert.ok(Array.from({ length: 20 }, (_, i) => { battle.update(i * .15); return battle.shots.some(s => s.visible); }).some(Boolean));
+  assert.ok(visibleShots > 0, 'fighters find a forward firing opportunity');
 });
 
 test('nearby skirmishes begin visible and remain numerically stable', () => {
@@ -146,8 +148,8 @@ test('sun starts behind the player and is visible after turning toward it', asyn
   assert.ok(screen.z > -1 && screen.z < 1, 'sun remains inside the level-two camera clipping range');
   assert.ok(LEVEL_TWO_SUN_CORE_SCALE >= 100);
   const { LEVEL_TWO_LIGHT_COLOR } = await import('../src/death-star.js');
-  const warmKey = new THREE.Color(LEVEL_TWO_LIGHT_COLOR);
-  assert.ok(warmKey.g > warmKey.b * 1.6);
+  const blueKey = new THREE.Color(LEVEL_TWO_LIGHT_COLOR);
+  assert.ok(blueKey.b > blueKey.g && blueKey.g > blueKey.r);
 });
 
 test('capital ship bows face the battle from their original model axes', async () => {
@@ -193,7 +195,7 @@ test('sun is farther away and drawn behind gameplay', async () => {
   assert.ok(sun.position.clone().sub(camera.position).distanceTo(LEVEL_TWO_SUN_POSITION.clone().sub(new THREE.Vector3(0, 6, 54))) < 0.001);
 });
 
-test('level two has a neutral fill light without changing the warm key', async () => {
+test('level two has a neutral fill light alongside the blue key', async () => {
   const { createLevelTwoFillLight } = await import('../src/death-star.js');
   const fill = createLevelTwoFillLight();
   assert.ok(fill.isAmbientLight && fill.intensity > 0);
@@ -238,16 +240,26 @@ test('a separate rebel capital model faces the station and remains outside playe
   assert.ok(bow.dot(toStation) > 0.95);
 });
 
-test('each rendered capital hull exposes its own geometry and follows the drifting frigate', async () => {
-  const {createImperialCapitalShips}=await import('../src/background-battle.js');
+test('each rendered capital hull exposes its geometry and follows its flight pose', async () => {
+  const {createImperialCapitalShips, LEVEL_TWO_CAPITAL_LAYOUT: layout}=await import('../src/background-battle.js');
+  const {createCapitalFleetMotion}=await import('../src/capital-fleet-motion.js');
+  const positions=[...layout.imperial.map((s,i)=>({...s,id:`imperial-${i}`})),...layout.frigates.map((s,i)=>({...s,id:`frigate-${i}`})),...layout.additional.map(s=>({...s,id:s.key}))];
+  const motion=createCapitalFleetMotion(positions,2.3);
   const fleet=createImperialCapitalShips(model(), model()); fleet.group.updateMatrixWorld(true);
   for(const ship of fleet.ships) {
     assert.ok(ship.surfaceMeshes.length > 0);
     assert.ok(ship.surfaceMeshes.every(mesh=>fleet.group.children.includes(mesh)));
     assert.ok(ship.surfaceMeshes.some(mesh=>new THREE.Box3().setFromObject(mesh).containsPoint(ship.position)));
+    motion.register({id:`imperial-${ship.layoutIndex}`,position:ship.position,quaternion:ship.orientation,forward:ship.forward,onUpdate:ship.applyPose});
   }
   const battle=createBackgroundBattle({xwing:model(),tie:model(),frigate:model()});
-  const frigate=battle.capitalShips[0], before=frigate.position.clone(); battle.update(20,.05);
+  const frigate=battle.capitalShips[0], before=frigate.position.clone();
+  motion.register({id:'frigate-0',position:frigate.position,quaternion:frigate.orientation,forward:frigate.forward,onUpdate:frigate.applyPose});
+  for(let i=0;i<100;i++)motion.update(.1);
+  battle.update(20,.05);fleet.group.updateMatrixWorld(true);
   assert.ok(frigate.surfaceMeshes.length > 0 && frigate.surfaceMeshes.every(mesh=>mesh.isInstancedMesh));
-  assert.ok(frigate.position.distanceTo(before)>1, 'firing target follows displayed frigate drift');
+  assert.ok(frigate.position.distanceTo(before)>20, 'frigate flies continuously');
+  const matrix=new THREE.Matrix4();frigate.surfaceMeshes[0].getMatrixAt(0,matrix);
+  assert.ok(new THREE.Vector3().setFromMatrixPosition(matrix).distanceTo(frigate.position)<.01,'instanced hull follows its target position');
+  assert.ok(fleet.ships.every(ship=>ship.surfaceMeshes.some(mesh=>new THREE.Box3().setFromObject(mesh).containsPoint(ship.position))),'imperial meshes follow their flight positions');
 });

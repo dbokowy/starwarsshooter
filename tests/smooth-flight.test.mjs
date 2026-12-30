@@ -45,13 +45,15 @@ test('escorts move forward and do not pivot when returning to the player', () =>
   const scene = new THREE.Scene(), player = new THREE.Object3D(), root = new THREE.Object3D();
   root.position.set(200, 30, -120);
   const allies = createAlliedSquadron({ scene, player, model: model(), getTargets: () => [{ root, boundingRadius: 6 }], hitTarget: () => {} });
-  allies.setEncounter(2, 1); allies.update(.05, 0);
+  allies.setEncounter(2, 1);
+  for (let t=0;t<3.5;t+=.05) allies.update(.05, t);
   const ship = allies.getCombatRoots()[0];
   let previous = ship.position.clone(), heading = null;
   const orientation = ship.quaternion.clone();
   for (let i = 1; i <= 500; i++) {
     if (i === 180) player.position.x = 700;
-    allies.update(.05, i * .05);
+    root.position.copy(ship.position).add(new THREE.Vector3(200, 30, -120));
+    allies.update(.05, 3.5 + i * .05);
     const motion = ship.position.clone().sub(previous); previous.copy(ship.position);
     assert.ok(motion.length() >= 2.5, 'escort keeps moving');
     motion.normalize();

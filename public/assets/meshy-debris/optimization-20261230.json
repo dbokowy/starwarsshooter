@@ -1,0 +1,379 @@
+[
+  {
+    "source": "Meshy_AI_WreckedCockpitConsoleModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 175107768,
+    "sourceSha256": "d363b9fc493050c494d20527a3d92ef77434395b9996b7f44d8d6e44ee45a3b8",
+    "output": "cockpit-console.glb",
+    "outputBytes": 1388756,
+    "originalVertices": 2618764,
+    "originalTriangles": 4635420,
+    "vertices": 20108,
+    "triangles": 22178,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 22
+  },
+  {
+    "source": "Meshy_AI_WreckedManeuveringThrusterModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 215708192,
+    "sourceSha256": "227c3eb03da82bf231c466ef0d37619c9b969ee96d117a5fa51b51c79c5268c9",
+    "output": "maneuvering-thruster.glb",
+    "outputBytes": 1387332,
+    "originalVertices": 3469707,
+    "originalTriangles": 6091744,
+    "vertices": 21499,
+    "triangles": 19867,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 22
+  },
+  {
+    "source": "Meshy_AI_WreckedLaserTurretModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 182218640,
+    "sourceSha256": "a08d3e7db16691dc8e2d6157a93cf0b0ada771ac16b96c8f078386f8d08f0ddd",
+    "output": "laser-turret.glb",
+    "outputBytes": 1395148,
+    "originalVertices": 2760894,
+    "originalTriangles": 4848624,
+    "vertices": 20233,
+    "triangles": 19170,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 22
+  },
+  {
+    "source": "Meshy_AI_WreckedTrussFrameModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 196109628,
+    "sourceSha256": "29b667c847ec9a2d68464d47b727ba0b7e09bf5eec8abe39a474a84c6f999d8f",
+    "output": "truss-frame.glb",
+    "outputBytes": 1651288,
+    "originalVertices": 2990259,
+    "originalTriangles": 5234714,
+    "vertices": 25629,
+    "triangles": 26925,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 24
+  },
+  {
+    "source": "Meshy_AI_TexturedDebrisFieldModel_20261230_texture.glb",
+    "sourceBytes": 69880308,
+    "sourceSha256": "d5a9efae073fde90cab3579178d19f09afa66598636f53bc571ea81559998090",
+    "output": "textured-field.glb",
+    "outputBytes": 509776,
+    "originalVertices": 686639,
+    "originalTriangles": 1106158,
+    "vertices": 2419,
+    "triangles": 1562,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 22
+  },
+  {
+    "source": "Meshy_AI_DeepVolumetricWreckageCloudModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 64600152,
+    "sourceSha256": "fa0b279d60859301289a0c4c4878041d3e2c55d1f10282c0e0975c6d29366654",
+    "output": "wreckage-cloud.glb",
+    "outputBytes": 587388,
+    "originalVertices": 553124,
+    "originalTriangles": 976216,
+    "vertices": 2143,
+    "triangles": 1661,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 22
+  },
+  {
+    "source": "Meshy_AI_SmallAvionicsJunctionBoxModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 180874536,
+    "sourceSha256": "df6e000ad3beb87426454e57ea2b18d45b03dce904a9c68e693b21aa960ca1bb",
+    "output": "avionics-box.glb",
+    "outputBytes": 1388292,
+    "originalVertices": 2660513,
+    "originalTriangles": 4732358,
+    "vertices": 19514,
+    "triangles": 23880,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 18
+  },
+  {
+    "source": "Meshy_AI_SmallDamagedConduitPipeModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 80036132,
+    "sourceSha256": "40abcd8d7a8832bd24d0e020bee03c3c3a552755b5a544cead0c4822c890640f",
+    "output": "conduit-pipe.glb",
+    "outputBytes": 760488,
+    "originalVertices": 845122,
+    "originalTriangles": 1482460,
+    "vertices": 6470,
+    "triangles": 6251,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 20
+  },
+  {
+    "source": "Meshy_AI_SmallDebrisPlatingModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 102278856,
+    "sourceSha256": "81fc975a52601f802e8f6de806911354eeea4df6bf172cff7b07dc7918ec15f0",
+    "output": "debris-plating.glb",
+    "outputBytes": 854660,
+    "originalVertices": 1271865,
+    "originalTriangles": 2228930,
+    "vertices": 7813,
+    "triangles": 7010,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 20
+  },
+  {
+    "source": "Meshy_AI_SmallDebrisGirderModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 117274376,
+    "sourceSha256": "ca1b9c8852463c8b15940a9b6734f83632d25ac2a9cf1890c0bbddbfb6b841c9",
+    "output": "debris-girder.glb",
+    "outputBytes": 1005700,
+    "originalVertices": 1486081,
+    "originalTriangles": 2573542,
+    "vertices": 10614,
+    "triangles": 9671,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 20
+  },
+  {
+    "source": "Meshy_AI_SmallArmorShardModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 71587928,
+    "sourceSha256": "030b344496b2e369bbd0f9b7186951ba12579074bbf4bcd7c56582f106303e86",
+    "output": "armor-shard.glb",
+    "outputBytes": 735164,
+    "originalVertices": 618360,
+    "originalTriangles": 1124300,
+    "vertices": 4774,
+    "triangles": 5780,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 20
+  },
+  {
+    "source": "Meshy_AI_SmallHydraulicActuatorModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 63111352,
+    "sourceSha256": "3e2e39e62808b6d92f101392af34249ff3a3ac26d3c9034d14de7c082b3fd729",
+    "output": "hydraulic-actuator.glb",
+    "outputBytes": 646660,
+    "originalVertices": 493879,
+    "originalTriangles": 869910,
+    "vertices": 4170,
+    "triangles": 4330,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 20
+  },
+  {
+    "source": "Meshy_AI_SmallDebrisPodModel_20261230_image-to-3d-texture.glb",
+    "sourceBytes": 270592564,
+    "sourceSha256": "c83853070071e263ca043ad9e68a41ca6b99503b9ec0f732dd2e3dbdcaffe959",
+    "output": "debris-pod.glb",
+    "outputBytes": 1870772,
+    "originalVertices": 4366690,
+    "originalTriangles": 7768024,
+    "vertices": 30613,
+    "triangles": 29362,
+    "textures": [
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "grid": 22
+  },
+  {
+    "source": "Meshy_AI_StarDestroyerGlowingEmbersRetexture_20261230_texture.glb",
+    "sourceBytes": 86286008,
+    "sourceSha256": "28482f641acf872aa9a9ad9d283552dbc6856c511968f297018aa5e6b5368a35",
+    "output": "destroyer-wreck.glb",
+    "outputBytes": 1779344,
+    "originalVertices": 1099576,
+    "originalTriangles": 1922082,
+    "vertices": 12343,
+    "triangles": 11760,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        512
+      ],
+      [
+        1024,
+        1024
+      ]
+    ],
+    "grid": 42
+  },
+  {
+    "source": "Meshy_AI_DeepVolumetricWreckageCloudModel_20261230_generate.glb",
+    "sourceBytes": 23428988,
+    "sourceSha256": "6761d642a0cd9cbc7bd245111ffda779ccec755bfda64f00ce3c9e07db672393",
+    "output": "wreckage-cloud-plain.glb",
+    "outputBytes": 185720,
+    "originalVertices": 488062,
+    "originalTriangles": 976216,
+    "vertices": 2855,
+    "triangles": 7776,
+    "textures": [],
+    "grid": 68
+  }
+]

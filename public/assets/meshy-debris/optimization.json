@@ -1,0 +1,106 @@
+[
+  {
+    "source": "Meshy_AI_StarWarsSpaceDebrisCluster_20261229_image-to-3d-texture.glb",
+    "sourceBytes": 274379752,
+    "sourceSha256": "bf0609142595a7fd64f22bcaaa5b93d40e34295f0e7fc25b8b5444edd155f02a",
+    "output": "debris-cluster.glb",
+    "outputBytes": 3193788,
+    "originalVertices": 4505491,
+    "originalTriangles": 7614144,
+    "vertices": 23171,
+    "triangles": 17261,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        512
+      ],
+      [
+        1024,
+        1024
+      ]
+    ],
+    "grid": 25
+  },
+  {
+    "source": "Meshy_AI_WreckedTieWingModel_20261229_image-to-3d-texture.glb",
+    "sourceBytes": 155951500,
+    "sourceSha256": "409f4a8ee624b29c9aed5369b40175d148f3344693e5f52cd092e9276eaf2a1a",
+    "output": "tie-wing.glb",
+    "outputBytes": 3713700,
+    "originalVertices": 2089506,
+    "originalTriangles": 3574374,
+    "vertices": 23061,
+    "triangles": 21011,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        512
+      ],
+      [
+        1024,
+        1024
+      ]
+    ],
+    "grid": 36
+  },
+  {
+    "source": "Meshy_AI_WreckedXWingWingModel_20261229_image-to-3d-texture.glb",
+    "sourceBytes": 191991004,
+    "sourceSha256": "9303906ccc5dce3e6ca7d3ae4bd546a838dc23383bc24555cde638ef3e2acdab",
+    "output": "x-wing-wing.glb",
+    "outputBytes": 3279512,
+    "originalVertices": 2922301,
+    "originalTriangles": 5086724,
+    "vertices": 22015,
+    "triangles": 21830,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        512
+      ],
+      [
+        1024,
+        1024
+      ]
+    ],
+    "grid": 28
+  },
+  {
+    "source": "Meshy_AI_WreckedStarshipEngineModel_20261229_image-to-3d-texture.glb",
+    "sourceBytes": 282186728,
+    "sourceSha256": "83f1d1a4aaa6b0dd9d35994d02d262230297e8718eb69b8dbd73b0b6a0906c1e",
+    "output": "starship-engine.glb",
+    "outputBytes": 3426816,
+    "originalVertices": 4550979,
+    "originalTriangles": 7897198,
+    "vertices": 21704,
+    "triangles": 16966,
+    "textures": [
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        512
+      ],
+      [
+        1024,
+        1024
+      ]
+    ],
+    "grid": 28
+  }
+]

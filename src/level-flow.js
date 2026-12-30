@@ -1,14 +1,42 @@
 ﻿/** Return the next encounter, or null when the campaign is complete. */
+export const FIRST_WAVE_DELAY_MS = 10000;
+export const ALLY_REINFORCEMENT_LEAD_MS = 7000;
+
+export function reinforcementDelay(level, waveDelayMs) {
+  return level === 2 ? Math.max(0, waveDelayMs - ALLY_REINFORCEMENT_LEAD_MS) : null;
+}
+
+export function presentationBlend(delta) {
+  return Math.max(.12, 1 - Math.exp(-5 * Math.min(Math.max(delta, 0), .5)));
+}
+
+export function presentationTypes(level, types, seen) {
+  return [...new Set(types.filter(type => !seen.has(type) && (level === 1 || (level === 2 && type === 'shuttle'))))];
+}
+
 const LEVEL_TWO_WAVES = [
   { fighters: 3, interceptors: 1, includeAlpha: false },
   { fighters: 3, interceptors: 2, includeAlpha: false },
   { fighters: 5, interceptors: 3, includeAlpha: false },
-  { fighters: 4, interceptors: 3, includeAlpha: true }
+  { fighters: 4, interceptors: 2, includeAlpha: false, includeShuttle: true }
 ];
 
 export function levelTwoWave(wave) {
   const encounter = LEVEL_TWO_WAVES[wave - 1];
   return encounter ? { ...encounter } : null;
+}
+
+/** Composition of an exact wave selected by the debug panel. */
+export function debugWave(level, wave) {
+  if (!Number.isInteger(wave)) return null;
+  if (level === 2) {
+    const result = levelTwoWave(wave);
+    return result ? { ...result, includeShuttle: !!result.includeShuttle } : null;
+  }
+  if (level !== 1) return null;
+  const entries = [[1,0,false],[2,0,false],[3,0,false],[2,1,false],[2,2,false],[0,2,true]];
+  const entry = entries[wave - 1];
+  return entry ? { fighters: entry[0], interceptors: entry[1], includeAlpha: entry[2], includeShuttle: false } : null;
 }
 
 export function nextEncounter(level, wave, forcedWave = null) {

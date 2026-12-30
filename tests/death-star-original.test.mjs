@@ -24,6 +24,27 @@ test('original FBX uses its matching original hull and dish textures without cha
   assert.equal(dish.material[1].fog, false);
 });
 
+test('only the original station materials receive a hue-preserving display contrast', () => {
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({name:'1'}));
+  const dish = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({name:'2'}));
+  const otherMaterial = new THREE.MeshStandardMaterial({name:'other'});
+  const other = new THREE.Mesh(new THREE.BoxGeometry(), otherMaterial);
+  const root = new THREE.Group(); root.add(hull,dish,other);
+  const textures = {hullColor:new THREE.Texture(),dishColor:new THREE.Texture()};
+  const geometry = [hull.geometry,dish.geometry];
+  bindOriginalMaterials(root,textures);
+  for (const material of [hull.material,dish.material]) {
+    const shader={fragmentShader:'#include <colorspace_fragment>'};
+    material.onBeforeCompile(shader);
+    assert.match(shader.fragmentShader,/deathStarLuminance/);
+    assert.match(shader.fragmentShader,/deathStarLuminance\s*\*\s*deathStarLuminance/);
+    assert.match(shader.fragmentShader,/gl_FragColor\.rgb\s*\*=/);
+  }
+  assert.equal(hull.geometry,geometry[0]); assert.equal(dish.geometry,geometry[1]);
+  assert.equal(hull.material.map,textures.hullColor); assert.equal(dish.material.map,textures.dishColor);
+  assert.equal(other.material,otherMaterial);
+});
+
 test('ambient battle tracers are bounded and can be hidden with level one', () => {
   const effect = createBattleTracers();
   assert.equal(effect.group.visible, false);

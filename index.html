@@ -7,7 +7,6 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 </head>
 <body>
-  <div id="death-star-credit" class="death-star-credit" hidden><details><summary>Autorzy modeli i licencje</summary><div class="credit-content">Model: <a href="https://sketchfab.com/3d-models/death-star-star-wars-3d5f01485e9e4e8b9d995d7764341afe" target="_blank" rel="noopener noreferrer">SebastianSosnowski</a> / <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-ND 4.0</a><span id="level-two-destroyer-credit" hidden> | Niszczyciel: <a href="https://sketchfab.com/3d-models/low-poly-imperial-star-destroyer-224ad417d1e246019fe35966a72e5125" target="_blank" rel="noopener noreferrer">Digital Sock</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="level-two-alternate-credit" hidden> | Niszczyciel z pierwszej planszy: <a href="https://sketchfab.com/3d-models/destructor-pesado-imperial-isd-1-9f33995184d44b23a9e954482d277b40" target="_blank" rel="noopener noreferrer">doclusifer2</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="battle-credit" hidden> | Fregata: <a href="https://sketchfab.com/3d-models/assault-frigate-model-3602f36759714da29d3a21d760aeaabc" target="_blank" rel="noopener noreferrer">flannelandfilm</a>; X-wing: <a href="https://sketchfab.com/3d-models/x-wing-starfighter-t-65c-a2-2397144aa2314e8fb03bf131d8f56af4" target="_blank" rel="noopener noreferrer">Alana G</a>; TIE/ln: <a href="https://sketchfab.com/3d-models/star-wars-tieln-fighter-79d9403f15334c129ea5454daffe6b5c" target="_blank" rel="noopener noreferrer">Daniel</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="venator-credit" hidden> | Venator: <a href="https://sketchfab.com/3d-models/venator-class-star-destroyer-5c2d88be90384395a2b4c23c7203e7d6" target="_blank" rel="noopener noreferrer">A308 Digital</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="a-wing-credit" hidden> | A-wing: <a href="https://sketchfab.com/3d-models/a-wing-b13126de57c44f5388e80b411f47078e" target="_blank" rel="noopener noreferrer">StarWars-Universe / Andr&eacute; M&uuml;ller</a> / <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></span></div></details></div>
   <div id="crosshair"></div>
   <div id="enemy-icons" class="enemy-icons">
     <div id="enemy-icons-list" class="enemy-icons-list"></div>
@@ -67,15 +66,31 @@
       <span class="sr-only">Pelny ekran</span>
     </button>
   </div>
-  <div id="debug-toggles">
+  <div id="debug-toggles" role="region" aria-label="Panel debugowania">
+    <div class="debug-heading"><strong>DEBUG</strong><span>Ukryj: T</span></div>
+    <div class="debug-group" aria-label="Ogolne">
     <button id="toggle-immortal" class="toggle-btn">Niesmiertelnosc: OFF</button>
     <button id="toggle-enemy-fire" class="toggle-btn">Ogien Wrogow: ON</button>
     <button id="trigger-enemy-explosion" class="toggle-btn">Eksplozja Wroga</button>
     <button id="toggle-asteroid-highlight" class="toggle-btn">Podswietl asteroidy: OFF</button>
     <button id="trigger-asteroid-explosion" class="toggle-btn">Eksplozja asteroidy</button>
     <button id="toggle-music" class="toggle-btn">Muzyka: ON</button>
+    <button id="debug-level-one" class="toggle-btn">Restart poziomu 1</button>
     <button id="start-level-two" class="toggle-btn">Poziom 2: Gwiazda Smierci</button>
     <button id="death-star-closeup" class="toggle-btn">Zblizenie Gwiazdy (gra trwa)</button>
+    <button id="debug-wreck-view" class="toggle-btn">Zblizenie wraku (gra trwa)</button>
+    </div>
+    <div class="debug-group" aria-label="Uszkodzenia">
+      <button id="debug-damage-player" class="toggle-btn">Uszkodź gracza −25%</button>
+      <button id="debug-heal-player" class="toggle-btn">Napraw gracza</button>
+      <button id="debug-damage-ally" class="toggle-btn">Uszkodź skrzydłowego</button>
+      <button id="debug-renew-allies" class="toggle-btn">Odnów asystę</button>
+      <button id="debug-damage-enemy" class="toggle-btn">Traf pierwszego wroga</button>
+    </div>
+    <div class="debug-group" aria-label="Efekty">
+      <button id="debug-electric" class="toggle-btn active" aria-pressed="true">Wyładowania: ON</button>
+      <button id="debug-wreck-fire" class="toggle-btn active" aria-pressed="true">Ogień wraku: ON</button>
+    </div>
     <div id="next-wave-controls" class="dev-wave-controls">
       <label class="dev-wave-label" for="next-wave-select">Nastepna fala</label>
       <select id="next-wave-select" class="dev-select">
@@ -87,7 +102,9 @@
         <option value="6">6</option>
       </select>
       <button id="set-next-wave" class="toggle-btn">Ustaw nastepna fale</button>
+      <button id="debug-jump-wave" class="toggle-btn">Uruchom wybraną falę teraz</button>
     </div>
+    <output id="debug-feedback" aria-live="polite">Gotowe</output>
   </div>
   <div id="dev-fps"></div>
   <div id="controls-modal" class="hidden">
@@ -113,6 +130,7 @@
   <div id="result-modal" class="hidden">
     <div class="controls-card">
       <h2 id="result-message"></h2>
+      <div id="death-star-credit" class="death-star-credit"><details open><summary>Autorzy modeli i licencje</summary><div class="credit-content">Model: <a href="https://sketchfab.com/3d-models/death-star-star-wars-3d5f01485e9e4e8b9d995d7764341afe" target="_blank" rel="noopener noreferrer">SebastianSosnowski</a> / <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-ND 4.0</a><span id="level-two-destroyer-credit" hidden> | Niszczyciel: <a href="https://sketchfab.com/3d-models/low-poly-imperial-star-destroyer-224ad417d1e246019fe35966a72e5125" target="_blank" rel="noopener noreferrer">Digital Sock</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="level-two-alternate-credit" hidden> | Niszczyciel z pierwszej planszy: <a href="https://sketchfab.com/3d-models/destructor-pesado-imperial-isd-1-9f33995184d44b23a9e954482d277b40" target="_blank" rel="noopener noreferrer">doclusifer2</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="battle-credit" hidden> | Fregata: <a href="https://sketchfab.com/3d-models/assault-frigate-model-3602f36759714da29d3a21d760aeaabc" target="_blank" rel="noopener noreferrer">flannelandfilm</a>; X-wing: <a href="https://sketchfab.com/3d-models/x-wing-starfighter-t-65c-a2-2397144aa2314e8fb03bf131d8f56af4" target="_blank" rel="noopener noreferrer">Alana G</a>; TIE/ln: <a href="https://sketchfab.com/3d-models/star-wars-tieln-fighter-79d9403f15334c129ea5454daffe6b5c" target="_blank" rel="noopener noreferrer">Daniel</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="venator-credit" hidden> | Venator: <a href="https://sketchfab.com/3d-models/venator-class-star-destroyer-5c2d88be90384395a2b4c23c7203e7d6" target="_blank" rel="noopener noreferrer">A308 Digital</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span> | Mglawica: <a href="https://sketchfab.com/3d-models/space-nebula-hdri-panorama-360-skydome-255203215c394bdb947c718b46515120" target="_blank" rel="noopener noreferrer">Aliaksandr.melas</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> (zmieniono sposob wyswietlania w grze) | Prom Lambda: <a href="https://sketchfab.com/3d-models/imperial-lambda-class-shuttle-ecd88edc4e5f42cc977c265316ed7015" target="_blank" rel="noopener noreferrer">StarWars-Universe</a> / <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a> (skala i o?wietlenie w grze)<span id="a-wing-credit" hidden> | A-wing: <a href="https://sketchfab.com/3d-models/a-wing-b13126de57c44f5388e80b411f47078e" target="_blank" rel="noopener noreferrer">StarWars-Universe / Andr&eacute; M&uuml;ller</a> / <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></span></div></details></div>
       <div class="inline-buttons result-buttons">
         <button id="result-retry" class="mobile-btn primary result-retry-btn">Zagraj ponownie</button>
       </div>

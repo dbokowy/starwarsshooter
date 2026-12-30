@@ -1,0 +1,10 @@
+Space nebula HDRI panorama 360 skydome
+Author: Aliaksandr.melas (https://sketchfab.com/alexandr.melas)
+Source: https://sketchfab.com/3d-models/space-nebula-hdri-panorama-360-skydome-255203215c394bdb947c718b46515120
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+The original GLB is unmodified. At runtime the game renders its panorama texture
+with an unlit material, scales the dome and centres it on the camera.
+The source is tagged NoAI; the model and its renders must not be used as input
+to generative AI.

@@ -16,6 +16,7 @@ test('allied engines reuse the player flames and independent copies of its trail
     const player = new PlayerController({}, new THREE.Scene(), {baseSpeed:4.6, boostMultiplier:26.0869565217, maxHealth:100, flameOffsets:offsets}, {}, {});
     player.wingTrails = offsets.map(position => {const mesh=new THREE.Mesh(new THREE.CylinderGeometry(0.01,0.005,4.2),new THREE.MeshBasicMaterial({transparent:true,opacity:0}));mesh.position.copy(position);return mesh;});
     const root = new THREE.Group(), effects = player.createAlliedEffects(root);
+    player.scene.add(root);
     effects.update(110, 1);
     const trails = root.children.filter(node => node.name === 'allied-engine-trail');
     const flames = root.children.filter(node => node.isGroup && node.userData.offset);
@@ -27,6 +28,12 @@ test('allied engines reuse the player flames and independent copies of its trail
     effects.update(110, 1);
     assert.deepEqual(Array.from(spark.geometry.attributes.position.array), snapshot, 'particles are stable for the same time');
     assert.ok(flames[0].scale.equals(originalScale), 'engine flicker is smooth and reproducible');
+    const wake = player.scene.getObjectByName('allied-boost-wing-trails');
+    assert.ok(wake, 'escorts share the player-style wingtip effect');
+    for (let i=0; i<5; i++) { root.position.z -= 5; effects.update(85, 1+i*.05, .05); }
+    assert.ok(wake.geometry.drawRange.count >= 8, 'all four wingtips leave wakes at the actual regroup speed');
+    effects.update(70, 2, .05); assert.equal(wake.geometry.drawRange.count, 0, 'wakes stop at cruising speed');
+    effects.reset(); assert.equal(wake.geometry.drawRange.count, 0);
     const shader={vertexShader:'#include <begin_vertex>',fragmentShader:'#include <dithering_fragment>'};
     flames[0].children[1].material.onBeforeCompile(shader, {});
     assert.match(shader.fragmentShader, /vFlameUv/, 'engine core uses soft axial falloff');

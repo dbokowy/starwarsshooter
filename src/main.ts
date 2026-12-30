@@ -6,15 +6,23 @@ import { AudioLoader, AudioListener } from 'three';
 import { CAMERA_RIG, PLAY_AREA, PLAYER_CONFIG, ASSETS_PATH } from './config.js';
 import { createInputController } from './controls.js';
 import { createSpaceDust, createStarfield, createSun, loadEnvironment, loadStarDestroyer, setupLights } from './environment.js';
+import { setEnvironmentLightingLevel } from './environment-lighting.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { nextEncounter, levelTwoWave } from './level-flow.js';
+import { nextEncounter, levelTwoWave, debugWave, FIRST_WAVE_DELAY_MS, ALLY_REINFORCEMENT_LEAD_MS, reinforcementDelay, presentationTypes, presentationBlend } from './level-flow.js';
 import { moveFlightTowardBackdrop, resetFlightView } from './level-view.js';
+import { waveArrivalView, WAVE_ARRIVAL_FOV, flightCameraSettled } from './wave-arrival-camera.js';
 import { createDeathStarLight, createLevelTwoFillLight, LEVEL_TWO_SUN_POSITION, LEVEL_TWO_LIGHT_POSITION, LEVEL_TWO_LIGHT_COLOR, LEVEL_TWO_LIGHT_INTENSITY, prepareLevelTwoSun, updateLevelTwoSunPosition, updateSunHalo } from './death-star.js';
 import { bindOriginalMaterials, createBattleTracers, setDeathStarCloseup } from './death-star-original.js';
 import { createBackgroundBattle, createImperialCapitalShips, createRebelCapitalShip, createCapitalFire, LEVEL_TWO_CAPITAL_LAYOUT } from './background-battle.js';
+import { capitalFleetSpeed, createCapitalFleetMotion } from './capital-fleet-motion.js';
 import { createAmbientSquadrons } from './ambient-squadrons.js';
+import { createDebrisController } from './debris-field.js';
+import { createDestroyedCapitalController } from './destroyed-capital.js';
+import { createNebulaBackdrop } from './nebula-backdrop.js';
 import { createAlliedSquadron } from './allied-squadron.js';
-import { getAllyEdgeIndicator } from './ally-indicators.js';
+import { getAllyEdgeIndicator, isAllyBehindPlayer } from './ally-indicators.js';
+import { createDebugActions } from './debug-actions.js';
+import { setElectricEffectsEnabled } from './electric-damage.js';
 import { Hud } from './hud.js';
 import { PlayerController } from './player.js';
 import { CameraRigController } from './camera.js';
@@ -60,20 +68,30 @@ let musicLoadStarted = false;
 const gestureEvents = ['pointerdown', 'touchstart', 'touchend', 'click'];
 
 const player = new PlayerController(loader, scene, PLAYER_CONFIG, PLAY_AREA, listener);
+const debrisController = createDebrisController({ loader: new GLTFLoader(), scene, player: player.root, camera, assetPath: ASSETS_PATH, mobile: IS_MOBILE });
+const destroyedCapital = createDestroyedCapitalController({ loader: new GLTFLoader(), scene, player: player.root, assetPath: ASSETS_PATH, mobile: IS_MOBILE });
+const nebulaBackdrop = createNebulaBackdrop({ scene, camera, loader: new GLTFLoader(), url: `${ASSETS_PATH}/space-nebula-hdri-panorama-360-skydome.glb` });
+let debrisStartTimer: number | null = null;
 const starfield = createStarfield(scene, IS_MOBILE ? 0.45 : 1);
 const spaceDust = createSpaceDust(scene, IS_MOBILE ? 90 : 160);
 let planet: THREE.Object3D | null = null;
 let destroyer: THREE.Object3D | null = null;
 let deathStar: THREE.Object3D | null = null;
+const DEATH_STAR_RADIUS = 4000;
 let levelTwoDestroyer: THREE.Object3D | null = null;
 let levelTwoImperialShips: ReturnType<typeof createImperialCapitalShips>['ships'] | null = null;
-let levelTwoAlternateDestroyerLoaded = false;
 let levelTwoDestroyerLoading: Promise<void> | null = null;
 let backgroundBattle: ReturnType<typeof createBackgroundBattle> | null = null;
 let capitalFire: ReturnType<typeof createCapitalFire> | null = null;
 let ambientSquadrons: ReturnType<typeof createAmbientSquadrons> | null = null;
 let backgroundBattleLoading: Promise<void> | null = null;
 const extraRebelShips = new Map<string, THREE.Object3D>();
+const extraRebelShipStates = new Map<string, any>();
+const capitalMotion = createCapitalFleetMotion([
+  ...LEVEL_TWO_CAPITAL_LAYOUT.imperial.map((ship: any, i: number) => ({ ...ship, id: `imperial-${i}` })),
+  ...LEVEL_TWO_CAPITAL_LAYOUT.frigates.map((ship: any, i: number) => ({ ...ship, id: `frigate-${i}` })),
+  ...LEVEL_TWO_CAPITAL_LAYOUT.additional.map((ship: any) => ({ ...ship, id: ship.key }))
+], capitalFleetSpeed(PLAYER_CONFIG.baseSpeed, PLAYER_CONFIG.boostMultiplier));
 let extraRebelShipsLoading: Promise<void> | null = null;
 let alliedSquadron: ReturnType<typeof createAlliedSquadron> | null = null;
 let levelTwoSun: THREE.Object3D | null = null;
@@ -82,6 +100,7 @@ const levelOneLightPosition = new THREE.Vector3();
 let level = 1;
 let levelTransition = false;
 let deathStarCloseup = false;
+let wreckCloseup = false;
 let sun: THREE.Mesh | null = null;
 type Asteroid = { mesh: THREE.Object3D; radius: number };
 const asteroids: Asteroid[] = [];
@@ -95,11 +114,9 @@ const explosions = new ExplosionManager(loader, scene, ASSETS_PATH, listener, re
 const enemies = new EnemySquadron(loader, scene, ASSETS_PATH, explosions, IS_MOBILE);
 const prevPlayerPos = new THREE.Vector3();
 const playerDrift = new THREE.Vector3();
-const viewForward = new THREE.Vector3();
-const viewUp = new THREE.Vector3();
-const viewRight = new THREE.Vector3();
 const tmpCamOffset = new THREE.Vector3();
 const tmpLookTarget = new THREE.Vector3();
+const tmpFlightLookTarget = new THREE.Vector3();
 const tmpAimForward = new THREE.Vector3();
 const tmpAimOrigin = new THREE.Vector3();
 const tmpAimPoint = new THREE.Vector3();
@@ -150,7 +167,8 @@ function updateAllyDirectionIndicators(): void {
     const node = allyDirections[target.index]; if (!node) continue;
     if (!target.active) { node.hidden = true; continue; }
     target.root.getWorldPosition(allyIndicatorWorld);
-    const marker = getAllyEdgeIndicator(camera, allyIndicatorWorld, rect.width, rect.height, markerMargin);
+    const behindPlayer = isAllyBehindPlayer(player.root.position, player.root.quaternion, allyIndicatorWorld);
+    const marker = getAllyEdgeIndicator(camera, allyIndicatorWorld, rect.width, rect.height, markerMargin, behindPlayer);
     if (!marker) { node.hidden = true; continue; }
     let x = marker.x + rect.left, y = marker.y + rect.top;
     // Keep the small arrows out of the existing HUD panels.
@@ -196,10 +214,14 @@ let loadingHidden = false;
 const controlsModal = document.getElementById('controls-modal') as HTMLElement | null;
 const controlsCloseBtn = document.getElementById('controls-close') as HTMLButtonElement | null;
 const fpsEl = document.getElementById('dev-fps') as HTMLElement | null;
+const debugPanel = document.getElementById('debug-toggles') as HTMLElement | null;
+const debugFeedback = document.getElementById('debug-feedback') as HTMLElement | null;
+const wreckViewBtn = document.getElementById('debug-wreck-view') as HTMLButtonElement | null;
 let devUiVisible = false;
 let forcedNextWave: number | null = null;
 const toggleDevUi = (visible: boolean) => {
   devUiVisible = visible;
+  if (debugPanel) debugPanel.style.display = visible ? 'flex' : 'none';
   if (immortalityBtn) immortalityBtn.style.display = visible ? 'inline-flex' : 'none';
   if (enemyFireBtn) enemyFireBtn.style.display = visible ? 'inline-flex' : 'none';
   if (enemyExplosionBtn) enemyExplosionBtn.style.display = visible ? 'inline-flex' : 'none';
@@ -209,10 +231,12 @@ const toggleDevUi = (visible: boolean) => {
   if (nextWaveControls) nextWaveControls.style.display = visible ? 'inline-flex' : 'none';
   if (levelTwoBtn) levelTwoBtn.style.display = visible ? 'inline-flex' : 'none';
   if (deathStarCloseupBtn) deathStarCloseupBtn.style.display = visible && level === 2 ? 'inline-flex' : 'none';
+  if (wreckViewBtn) wreckViewBtn.style.display = visible && level === 2 ? 'inline-flex' : 'none';
   if (fpsEl) fpsEl.style.display = visible ? 'block' : 'none';
 };
 const devToggleHandler = (event: KeyboardEvent) => {
-  if (event.code === 'KeyT') {
+  const target = event.target as HTMLElement | null;
+  if (event.code === 'KeyT' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey && !target?.isContentEditable && !['INPUT', 'TEXTAREA'].includes(target?.tagName ?? '')) {
     toggleDevUi(!devUiVisible);
   }
 };
@@ -232,10 +256,13 @@ const resultMessage = document.getElementById('result-message') as HTMLElement |
 const resultRetryBtn = document.getElementById('result-retry') as HTMLButtonElement | null;
 const fullscreenBtn = document.getElementById('fullscreen-btn') as HTMLButtonElement | null;
 let immortal = false;
+let enemyFireEnabled = true;
 let gameStarted = false;
 let winPending = false;
 let winTimer: number | null = null;
 let regenTimer: number | null = null;
+let allyReinforcementTimer: number | null = null;
+let debugWaveSequence = 0;
 let firstWaveTimer: number | null = null;
 let wave = 1;
 let enemiesTotal = 0;
@@ -246,6 +273,10 @@ let arrivalFocusTarget: THREE.Vector3 | null = null;
 let arrivalFocusCamera: THREE.Vector3 | null = null;
 let arrivalFocusUp: THREE.Vector3 | null = null;
 let arrivalFocusQueued: { lookTarget: THREE.Vector3; cameraPos: THREE.Vector3; cameraUp: THREE.Vector3 } | null = null;
+let followingWaveArrival = false;
+let waveArrivalStarted = 0;
+let waveArrivalDurationMs = 0;
+let arrivalControlLocked = false;
 let showEnemyBars = true;
 const seenEnemyTypes = new Set<EnemyType>();
 let pendingFocusTypes: EnemyType[] = [];
@@ -258,8 +289,21 @@ const startPosition = new THREE.Vector3(0, 0, 40);
 let loadingPct = 0;
 
 function setArrivalFocusFromEnemies(): void {
-  if (level !== 1) return;
   const roots = enemies.getEnemyRoots();
+  followingWaveArrival = roots.length > 0;
+  if (followingWaveArrival) {
+    if (wreckCloseup) setWreckCloseup(false);
+    if (deathStarCloseup) setCloseup(false);
+    arrivalControlLocked = true;
+    waveArrivalStarted = performance.now();
+    waveArrivalDurationMs = Math.max(1, enemies.getWaveApproachDuration() * 1000);
+    const view = waveArrivalView(roots, player.root.position, 0)!;
+    arrivalFocusTarget = view.lookTarget; arrivalFocusCamera = view.cameraPos; arrivalFocusUp = view.cameraUp;
+    arrivalFocusUntil = waveArrivalStarted + waveArrivalDurationMs;
+    camera.position.copy(view.cameraPos); camera.up.copy(view.cameraUp); camera.lookAt(view.lookTarget);
+    smoothedLook.copy(view.lookTarget); camera.fov = WAVE_ARRIVAL_FOV; camera.updateProjectionMatrix();
+    return;
+  }
   if (!roots.length) {
     arrivalFocusTarget = destroyer ? destroyer.position.clone() : null;
     arrivalFocusCamera = null;
@@ -365,17 +409,21 @@ function update() {
     fpsEl.innerHTML = `${fps} fps<br/>${speed} u/s`;
   }
 
-  camera.getWorldDirection(viewForward);
-  viewUp.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
-  viewRight.crossVectors(viewForward, viewUp).normalize();
-
-  player.update(delta, inputController.state, { up: viewUp, right: viewRight, forward: viewForward });
+  if (arrivalControlLocked) player.pauseForPresentation(delta);
+  else player.update(delta, inputController.state);
   player.updateBullets(delta);
   if (gameStarted && !player.isDestroyed()) {
     enemies.update(delta, player, camera, buildObstacles(), now, onPlayerHit, onEnemyDestroyed, showEnemyBars, level === 2 ? alliedSquadron?.getCombatRoots() : undefined, level === 2, onAllyHit);
-    if (level === 2 && gameStarted && !player.isDestroyed()) alliedSquadron?.update(delta, elapsed);
+    if ((level === 2 || alliedSquadron?.introActive) && gameStarted && !player.isDestroyed()) alliedSquadron?.update(delta, elapsed);
+    if (followingWaveArrival) {
+      const progress = (now - waveArrivalStarted) / waveArrivalDurationMs;
+      const view = now < arrivalFocusUntil ? waveArrivalView(enemies.getEnemyRoots(), player.root.position, progress) : null;
+      if (view) {
+        arrivalFocusTarget = view.lookTarget; arrivalFocusCamera = view.cameraPos; arrivalFocusUp = view.cameraUp;
+      } else followingWaveArrival = false;
+    }
     const typeFocusTarget = pendingFocusTypes.length
-      ? enemies.triggerNewTypeFocus(now, ALPHA_FOCUS_MS, pendingFocusTypes)
+      ? enemies.triggerNewTypeFocus(now, ALPHA_FOCUS_MS, pendingFocusTypes, Math.max(0, arrivalFocusUntil - now))
       : null;
     if (typeFocusTarget) {
       pendingFocusTypes = pendingFocusTypes.filter(type => type !== typeFocusTarget.type);
@@ -398,7 +446,8 @@ function update() {
     const isPresenting = arrivalFocusTarget && arrivalFocusCamera && now < arrivalFocusUntil;
     showEnemyBars = !isPresenting;
   }
-  updateCamera();
+  updateCamera(delta);
+  nebulaBackdrop.update();
   if (level === 2 && levelTwoSun) updateLevelTwoSunPosition(levelTwoSun, camera);
   player.updateFlames(elapsed * 2); // match prior timing scale
   player.updateModelSway(elapsed);
@@ -408,11 +457,24 @@ function update() {
   spaceDust.update(delta, player.root.position, playerVelocity, playerForward);
   starfield.update(delta, playerDrift);
   if (level === 2 && battleTracers.group.visible) battleTracers.update(elapsed);
+  if (level === 2) capitalMotion.update(delta);
   if (level === 2 && backgroundBattle) {
     backgroundBattle.update(elapsed, delta);
     if (gameStarted && !player.isDestroyed()) backgroundBattle.hitPlayerBullets(player.bullets, delta);
   }
   if (level === 2 && capitalFire) capitalFire.update(elapsed, delta);
+  if (level === 2) {
+    debrisController.update(elapsed);
+    destroyedCapital.update(elapsed);
+    if (gameStarted && !player.isDestroyed() && !arrivalControlLocked) {
+      const wreck = debrisController.hitPlayer(prevPlayerPos, player.root.position, player.collisionRadius);
+      if (wreck) {
+        explosions.trigger(wreck.position, player.collisionRadius * 1.6);
+        handlePlayerDestroyed(true);
+        enemies.setActive(false);
+      }
+    }
+  }
   if (level === 2 && ambientSquadrons) {
     ambientSquadrons.update(elapsed, delta);
     if (gameStarted && !player.isDestroyed()) ambientSquadrons.hitPlayerBullets(player.bullets, delta);
@@ -434,7 +496,8 @@ function update() {
   renderer.render(scene, camera);
 }
 
-function updateCamera() {
+function updateCamera(delta: number) {
+  if (wreckCloseup && destroyedCapital.wreck) return;
   if (deathStarCloseup && deathStar) return;
   const rigOffsets = cameraRigController.getOffsets();
   const throttle = THREE.MathUtils.clamp(player.currentSpeed / (PLAYER_CONFIG.baseSpeed * PLAYER_CONFIG.boostMultiplier), 0, 1);
@@ -449,7 +512,8 @@ function updateCamera() {
   let cameraTargetPosition = desiredPosition;
 
   const now = performance.now();
-  let lookTarget = tmpLookTarget.copy(rigOffsets.lookOffset).applyQuaternion(player.root.quaternion).add(player.root.position);
+  const flightLookTarget = tmpFlightLookTarget.copy(rigOffsets.lookOffset).applyQuaternion(player.root.quaternion).add(player.root.position);
+  let lookTarget = tmpLookTarget.copy(flightLookTarget);
   if (arrivalFocusTarget && now < arrivalFocusUntil) {
     if (arrivalFocusCamera) {
       cameraTargetPosition = arrivalFocusCamera;
@@ -488,14 +552,25 @@ function updateCamera() {
     presentationFillLight.intensity = 0;
     presentationRimLight.intensity = 0;
   }
-  camera.position.lerp(cameraTargetPosition, 0.12);
-  smoothedLook.lerp(lookTarget, 0.2);
+  const focusing = !!arrivalFocusTarget && now < arrivalFocusUntil;
+  const followBlend = followingWaveArrival && focusing ? 1 : (focusing || arrivalControlLocked ? presentationBlend(delta) : .12);
+  camera.position.lerp(cameraTargetPosition, followBlend);
+  // A close-up can move the camera a long way in one frame.  Interpolating a
+  // world-space look point separately may leave it hundreds of units behind
+  // the subject, so keep the subject centered throughout that camera move.
+  if (focusing && arrivalFocusCamera) smoothedLook.copy(lookTarget);
+  else smoothedLook.lerp(lookTarget, focusing || arrivalControlLocked ? Math.max(.2, followBlend) : .2);
   camera.lookAt(smoothedLook);
 
   // Dynamic FOV tied to throttle
   const baseFov = 70;
-  const targetFov = THREE.MathUtils.lerp(baseFov, baseFov + 10, throttle);
-  camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 0.1);
+  const waveZoom = followingWaveArrival && now < arrivalFocusUntil;
+  const targetFov = waveZoom ? WAVE_ARRIVAL_FOV : THREE.MathUtils.lerp(baseFov, baseFov + 10, throttle);
+  camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, focusing || arrivalControlLocked ? followBlend : .1);
+  if (arrivalControlLocked && !focusing && !arrivalFocusQueued && flightCameraSettled(camera, desiredPosition, smoothedLook, flightLookTarget, targetFov)) {
+    camera.position.copy(desiredPosition); smoothedLook.copy(flightLookTarget); camera.lookAt(smoothedLook);
+    camera.fov = targetFov; arrivalControlLocked = false;
+  }
   camera.updateProjectionMatrix();
 
   renderer.domElement.style.filter = '';
@@ -503,6 +578,8 @@ function updateCamera() {
 
 function updateCrosshair() {
   if (!crosshairEl) return;
+  crosshairEl.style.visibility = arrivalControlLocked ? 'hidden' : '';
+  if (arrivalControlLocked) return;
   // Anchor the crosshair near the laser convergence line (forward of the muzzle cluster)
   const forward = tmpAimForward.set(0, 0, -1).applyQuaternion(player.root.quaternion).normalize();
   const aimOrigin = tmpAimOrigin.copy(muzzleAverage).applyQuaternion(player.root.quaternion).add(player.root.position);
@@ -639,7 +716,7 @@ function showControlsModal() {
 }
 
 function onPlayerHit(damageMultiplier: number = 1): void {
-  if (immortal) return;
+  if (immortal || arrivalControlLocked) return;
   const damage = PLAYER_CONFIG.maxHealth * 0.05 * damageMultiplier; // 1/20th of max
   const destroyed = player.takeDamage(damage);
   if (destroyed) {
@@ -665,7 +742,7 @@ function resetEnemyIcons(types: EnemyType[]): void {
   }
   enemiesTotal = types.length;
   enemiesDestroyed = 0;
-  pendingFocusTypes = level === 1 ? types.filter(type => !seenEnemyTypes.has(type)) : [];
+  pendingFocusTypes = presentationTypes(level, types, seenEnemyTypes);
   pendingFocusTypes.forEach(type => seenEnemyTypes.add(type));
   if (!enemyIconsEl) return;
   enemyIconsEl.innerHTML = '';
@@ -676,6 +753,8 @@ function resetEnemyIcons(types: EnemyType[]): void {
       icon.classList.add('interceptor');
     } else if (type === EnemyType.AlphaWing) {
       icon.classList.add('alpha');
+    } else if (type === EnemyType.Shuttle) {
+      icon.classList.add('shuttle');
     }
     enemyIconsEl.appendChild(icon);
   });
@@ -683,8 +762,10 @@ function resetEnemyIcons(types: EnemyType[]): void {
 
 function markEnemyDestroyed(type: EnemyType): void {
   if (!enemyIconsEl || !enemiesTotal) return;
-  const selector =
-    type === EnemyType.Interceptor ? '.enemy-icon.interceptor:not(.down)' : '.enemy-icon:not(.interceptor):not(.down)';
+  const selector = type === EnemyType.Interceptor ? '.enemy-icon.interceptor:not(.down)'
+    : type === EnemyType.AlphaWing ? '.enemy-icon.alpha:not(.down)'
+    : type === EnemyType.Shuttle ? '.enemy-icon.shuttle:not(.down)'
+    : '.enemy-icon:not(.interceptor):not(.alpha):not(.shuttle):not(.down)';
   const icon = enemyIconsEl.querySelector(selector) as HTMLElement | null;
   if (icon) {
     icon.classList.add('down');
@@ -702,7 +783,20 @@ function onEnemyDestroyed(type: EnemyType): void {
   }
 }
 
+function ensureAlliedSquadron(): void {
+  if (alliedSquadron || !player.model) return;
+  alliedSquadron = createAlliedSquadron({
+    scene, player: player.root, model: player.model,
+    getTargets: () => enemies.getAllyTargets(),
+    hitTarget: (target: THREE.Object3D) => enemies.hitByAlly(target, onEnemyDestroyed),
+    createEffects: (root: THREE.Object3D) => player.createAlliedEffects(root),
+    camera, onStatusChange: updateAllyIcons
+  });
+}
+
 function startGame(): void {
+  arrivalControlLocked = false;
+  arrivalFocusUntil = 0; followingWaveArrival = false; arrivalFocusTarget = null; arrivalFocusCamera = null; arrivalFocusUp = null; arrivalFocusQueued = null;
   seenEnemyTypes.clear();
   pendingFocusTypes = [];
   forcedNextWave = null;
@@ -723,12 +817,13 @@ function startGame(): void {
     window.clearTimeout(firstWaveTimer);
   }
   firstWaveTimer = window.setTimeout(async () => {
+    firstWaveTimer = null;
     if (!await enemies.reset(1, player, destroyer ? destroyer.position : undefined, 0, false)) return;
     resetEnemyIcons(enemies.getEnemyTypes());
     enemies.setActive(true);
-    enemies.setFireEnabled(true);
+    enemies.setFireEnabled(enemyFireEnabled);
     setArrivalFocusFromEnemies();
-  }, 10000);
+  }, FIRST_WAVE_DELAY_MS);
   if (resultModal) resultModal.classList.add('hidden');
   winPending = false;
   wave = 1;
@@ -751,6 +846,7 @@ function showResult(text: string, isLoss: boolean): void {
 }
 
 function clearWinTimer(): void {
+  debugWaveSequence++;
   if (winTimer !== null) {
     window.clearTimeout(winTimer);
     winTimer = null;
@@ -758,6 +854,10 @@ function clearWinTimer(): void {
   if (regenTimer !== null) {
     window.clearTimeout(regenTimer);
     regenTimer = null;
+  }
+  if (allyReinforcementTimer !== null) {
+    window.clearTimeout(allyReinforcementTimer);
+    allyReinforcementTimer = null;
   }
 }
 
@@ -775,6 +875,7 @@ function bindToggles(): void {
   if (enemyFireBtn) {
     enemyFireBtn.addEventListener('click', () => {
       const active = enemyFireBtn.classList.toggle('active');
+      enemyFireEnabled = active;
       enemyFireBtn.textContent = active ? 'Ogien Wrogow: ON' : 'Ogien Wrogow: OFF';
       enemies.setFireEnabled(active);
     });
@@ -854,9 +955,119 @@ function bindToggles(): void {
     nextWaveBtn.textContent = 'Nastepna fala: AUTO';
     nextWaveBtn.classList.remove('active');
   }
+  bindExtraDebugControls();
+}
+
+function setDebugFeedback(text: string): void {
+  if (debugFeedback) debugFeedback.textContent = text;
+}
+
+function setWreckCloseup(enabled: boolean): boolean {
+  const wreck = destroyedCapital.wreck;
+  if (enabled && (level !== 2 || !wreck || arrivalControlLocked)) return false;
+  if (enabled && deathStarCloseup) setCloseup(false);
+  wreckCloseup = enabled && level === 2 && !!wreck;
+  if (wreckViewBtn) {
+    wreckViewBtn.textContent = wreckCloseup ? 'Powrot do lotu (gra trwa)' : 'Zblizenie wraku (gra trwa)';
+    wreckViewBtn.classList.toggle('active', wreckCloseup);
+  }
+  if (wreckCloseup && wreck) {
+    camera.position.copy(wreck.group.position).add(new THREE.Vector3(4125, 2250, -6000));
+    camera.up.set(0, 1, 0); camera.lookAt(wreck.group.position);
+    camera.fov = 35; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+  } else {
+    camera.fov = 70; camera.updateProjectionMatrix();
+    resetFlightView(camera, player.root, smoothedLook, prevPlayerPos, CAMERA_RIG.cameraOffset, CAMERA_RIG.lookOffset);
+  }
+  return true;
+}
+
+async function jumpToDebugWave(requested: number): Promise<boolean> {
+  const currentLevel = level, encounter = debugWave(currentLevel, requested);
+  if (!encounter || !gameStarted || player.isDestroyed() || levelTransition) return false;
+  clearWinTimer();
+  const sequence = debugWaveSequence;
+  if (firstWaveTimer !== null) { window.clearTimeout(firstWaveTimer); firstWaveTimer = null; }
+  enemies.cancelPendingReset(); enemies.setActive(false); winPending = false;
+  arrivalControlLocked = false;
+  arrivalFocusUntil = 0; followingWaveArrival = false; arrivalFocusTarget = null; arrivalFocusCamera = null; arrivalFocusUp = null; arrivalFocusQueued = null;
+  if (currentLevel === 2 && alliedSquadron) {
+    const status = alliedSquadron.getStatus(), required = requested >= 3 ? 2 : 1;
+    const waitingForArrival = status.length < required || status.slice(0, required).some(ship => !ship.alive || ship.arriving);
+    alliedSquadron.setEncounter(currentLevel, requested);
+    if (waitingForArrival) {
+      if (!await enemies.reset(0, player, undefined, 0, false, EnemyType.Patrol, true, getDeathStarApproach())) return false;
+      resetEnemyIcons([]);
+      await new Promise(resolve => window.setTimeout(resolve, ALLY_REINFORCEMENT_LEAD_MS));
+      if (sequence !== debugWaveSequence || level !== currentLevel || !gameStarted || player.isDestroyed()) return false;
+    }
+  }
+  const ready = await enemies.reset(encounter.fighters, player, currentLevel === 1 && destroyer ? destroyer.position : undefined,
+    encounter.interceptors, encounter.includeAlpha, currentLevel === 2 ? EnemyType.Patrol : EnemyType.Fighter,
+    currentLevel === 2, currentLevel === 2 ? getDeathStarApproach() : undefined, encounter.includeShuttle);
+  if (!ready || sequence !== debugWaveSequence || level !== currentLevel || !gameStarted || player.isDestroyed()) return false;
+  wave = requested; forcedNextWave = null;
+  if (nextWaveBtn) { nextWaveBtn.textContent = 'Nastepna fala: AUTO'; nextWaveBtn.classList.remove('active'); }
+  arrivalFocusUntil = 0; followingWaveArrival = false; arrivalFocusTarget = null; arrivalFocusCamera = null; arrivalFocusUp = null; arrivalFocusQueued = null;
+  resetEnemyIcons(enemies.getEnemyTypes());
+  enemies.setActive(true); enemies.setFireEnabled(enemyFireEnabled);
+  setArrivalFocusFromEnemies();
+  return true;
+}
+
+function bindExtraDebugControls(): void {
+  const actions = createDebugActions({ player, maxHealth: PLAYER_CONFIG.maxHealth, getLevel: () => level, getWave: () => wave,
+    getAllies: () => alliedSquadron, getEnemies: () => enemies, onEnemyDestroyed,
+    damagePlayer: (damage: number) => { if (player.takeDamage(damage)) handlePlayerDestroyed(); } });
+  const bindAction = (id: string, action: () => boolean, success: string, unavailable: string) => {
+    document.getElementById(id)?.addEventListener('click', () => {
+      if (!gameStarted) { setDebugFeedback('Najpierw rozpocznij grę.'); return; }
+      setDebugFeedback(action() ? success : unavailable);
+    });
+  };
+  bindAction('debug-damage-player', actions.damagePlayer, 'Gracz otrzymał 25% obrażeń; debug pomija nieśmiertelność.', 'Gracz nie jest aktywny.');
+  bindAction('debug-heal-player', actions.healPlayer, 'Gracz został naprawiony.', 'Gracz nie jest aktywny.');
+  bindAction('debug-damage-ally', actions.damageAlly, 'Skrzydłowy otrzymał obrażenia.', 'Brak aktywnego skrzydłowego na poziomie 2.');
+  bindAction('debug-renew-allies', actions.renewAllies, 'Asysta została odnowiona.', 'Asysta jest dostępna na poziomie 2.');
+  bindAction('debug-damage-enemy', actions.damageEnemy, 'Pierwszy aktywny wróg został trafiony.', 'Brak aktywnych wrogów.');
+  document.getElementById('debug-level-one')?.addEventListener('click', () => {
+    if (levelTransition) { setDebugFeedback('Poczekaj na zakończenie zmiany poziomu.'); return; }
+    setDebugFeedback('Restart poziomu 1...');
+    void restartGame().then(() => setDebugFeedback('Poziom 1 uruchomiony.')).catch(() => setDebugFeedback('Nie udało się uruchomić poziomu 1.'));
+  });
+  wreckViewBtn?.addEventListener('click', () => {
+    if (!setWreckCloseup(!wreckCloseup)) { setDebugFeedback('Wrak jeszcze się nie załadował.'); return; }
+    setDebugFeedback(wreckCloseup ? 'Widok wraku włączony; gra nadal trwa.' : 'Powrót do widoku lotu.');
+  });
+  const electricBtn = document.getElementById('debug-electric') as HTMLButtonElement | null;
+  let electricEnabled = true;
+  electricBtn?.addEventListener('click', () => {
+    electricEnabled = !electricEnabled; setElectricEffectsEnabled(electricEnabled);
+    electricBtn.classList.toggle('active', electricEnabled); electricBtn.setAttribute('aria-pressed', String(electricEnabled));
+    electricBtn.textContent = `Wyładowania: ${electricEnabled ? 'ON' : 'OFF'}`;
+    setDebugFeedback(`Wyładowania ${electricEnabled ? 'włączone' : 'wyłączone'}.`);
+  });
+  const wreckFireBtn = document.getElementById('debug-wreck-fire') as HTMLButtonElement | null;
+  let wreckFireEnabled = true;
+  wreckFireBtn?.addEventListener('click', () => {
+    wreckFireEnabled = !wreckFireEnabled; destroyedCapital.setFireEnabled(wreckFireEnabled);
+    wreckFireBtn.classList.toggle('active', wreckFireEnabled); wreckFireBtn.setAttribute('aria-pressed', String(wreckFireEnabled));
+    wreckFireBtn.textContent = `Ogień wraku: ${wreckFireEnabled ? 'ON' : 'OFF'}`;
+    setDebugFeedback(`Ogień wraku ${wreckFireEnabled ? 'włączony' : 'wyłączony'}.`);
+  });
+  const jumpBtn = document.getElementById('debug-jump-wave') as HTMLButtonElement | null;
+  jumpBtn?.addEventListener('click', async () => {
+    const requested = Number(nextWaveSelect?.value);
+    if (!debugWave(level, requested) || !gameStarted || player.isDestroyed() || levelTransition) { setDebugFeedback('Wybierz dostępną falę podczas gry.'); return; }
+    jumpBtn.disabled = true; setDebugFeedback(`Ładowanie fali ${requested}...`);
+    try { setDebugFeedback(await jumpToDebugWave(requested) ? `Fala ${requested} uruchomiona.` : 'Nie udało się uruchomić fali.'); }
+    catch (error) { console.warn('Debug wave failed:', error); setDebugFeedback('Błąd ładowania fali.'); }
+    finally { jumpBtn.disabled = false; }
+  });
 }
 
 function handlePlayerDestroyed(skipExplosion: boolean = false): void {
+  arrivalControlLocked = false;
   if (!player.isDestroyed()) {
     player.destroy();
   }
@@ -873,27 +1084,35 @@ function handlePlayerDestroyed(skipExplosion: boolean = false): void {
 }
 
 function handleVictory(): void {
+  arrivalControlLocked = false;
   winPending = false;
   alliedSquadron?.setEncounter(1, 1);
   clearWinTimer();
   showResult('Zwyciestwo', false);
 }
 
-function scheduleNextWave(fighters: number, interceptors: number = 0, includeAlpha: boolean = false): void {
+function scheduleNextWave(fighters: number, interceptors: number = 0, includeAlpha: boolean = false, includeShuttle: boolean = false): void {
   clearWinTimer();
+  const sequence = debugWaveSequence, scheduledLevel = level, scheduledWave = wave;
   const waveDelayMs = 10000;
   const regenLeadMs = 3000;
+  const allyDelay = reinforcementDelay(level, waveDelayMs);
+  if (allyDelay !== null) allyReinforcementTimer = window.setTimeout(() => {
+    allyReinforcementTimer = null;
+    if (sequence === debugWaveSequence && level === scheduledLevel && wave === scheduledWave && gameStarted && !player.isDestroyed()) alliedSquadron?.setEncounter(scheduledLevel, scheduledWave);
+  }, allyDelay);
   regenTimer = window.setTimeout(() => {
     player.fullyHeal();
   }, Math.max(0, waveDelayMs - regenLeadMs));
   winTimer = window.setTimeout(async () => {
-    if (!await enemies.reset(fighters, player, level === 1 && destroyer ? destroyer.position : undefined, interceptors, includeAlpha, level === 2 ? EnemyType.Patrol : EnemyType.Fighter, level === 2)) return;
+    winTimer = null;
+    if (!await enemies.reset(fighters, player, level === 1 && destroyer ? destroyer.position : undefined, interceptors, includeAlpha, level === 2 ? EnemyType.Patrol : EnemyType.Fighter, level === 2, level === 2 ? getDeathStarApproach() : undefined, includeShuttle)) return;
+    if (sequence !== debugWaveSequence || level !== scheduledLevel || wave !== scheduledWave || !gameStarted || player.isDestroyed()) return;
     resetEnemyIcons(enemies.getEnemyTypes());
     enemies.setActive(true);
-    enemies.setFireEnabled(true);
-    if (level === 2) alliedSquadron?.setEncounter(level, wave);
-    if (level === 1) setArrivalFocusFromEnemies();
-  }, 10000);
+    enemies.setFireEnabled(enemyFireEnabled);
+    setArrivalFocusFromEnemies();
+  }, waveDelayMs);
 }
 
 async function advanceWave(): Promise<void> {
@@ -909,7 +1128,7 @@ async function advanceWave(): Promise<void> {
   wave = next.wave;
   if (level === 2) {
     const encounter = levelTwoWave(wave);
-    if (encounter) scheduleNextWave(encounter.fighters, encounter.interceptors, encounter.includeAlpha);
+    if (encounter) scheduleNextWave(encounter.fighters, encounter.interceptors, encounter.includeAlpha, encounter.includeShuttle ?? false);
     else handleVictory();
     return;
   }
@@ -1056,7 +1275,7 @@ function handleAsteroidCollisions(onEnemyDestroyedCb: (type: EnemyType) => void)
     const pos = ast.mesh.position;
 
     // player collision
-    if (!player.isDestroyed() && pos.distanceTo(player.root.position) <= ast.radius + player.collisionRadius) {
+    if (!arrivalControlLocked && !player.isDestroyed() && pos.distanceTo(player.root.position) <= ast.radius + player.collisionRadius) {
       explosions.trigger(pos, player.collisionRadius * 1.6);
       player.destroy();
       handlePlayerDestroyed(true);
@@ -1139,6 +1358,8 @@ function setupFullscreenToggle(): void {
 }
 
 function setCloseup(enabled: boolean): void {
+  if (enabled && arrivalControlLocked) return;
+  if (enabled && wreckCloseup) setWreckCloseup(false);
   deathStarCloseup = enabled && level === 2 && !!deathStar;
   if (deathStarCloseupBtn) {
     deathStarCloseupBtn.textContent = deathStarCloseup ? 'Powrot do lotu (gra trwa)' : 'Zblizenie Gwiazdy (gra trwa)';
@@ -1168,8 +1389,11 @@ function loadExtraRebelShips(): void {
           model = (await backgroundLoader.loadAsync(`${ASSETS_PATH}/${ship.path}`)).scene;
           models.set(ship.path, model);
         }
-        const group = createRebelCapitalShip(model, ship).group;
-        ship.surfaceMeshes = [group];
+        const { group, bow } = createRebelCapitalShip(model, ship);
+        const state = { ...ship, position: group.position, orientation: group.quaternion, surfaceMeshes: [group] };
+        extraRebelShipStates.set(ship.key, state);
+        capitalMotion.register({ id: ship.key, position: state.position, quaternion: state.orientation,
+          forward: bow.clone().applyQuaternion(state.orientation), onUpdate: () => {} });
         extraRebelShips.set(ship.key, group);
         scene.add(group);
         group.visible = level === 2;
@@ -1195,6 +1419,8 @@ function loadBackgroundBattle(): void {
       onFighterDestroyed: (position: THREE.Vector3) => explosions.trigger(position, 13)
     });
     scene.add(backgroundBattle.group);
+    backgroundBattle.capitalShips.forEach((ship: any, i: number) => capitalMotion.register({ id: `frigate-${i}`,
+      position: ship.position, quaternion: ship.orientation, forward: ship.forward, onUpdate: ship.applyPose }));
     backgroundBattle.group.visible = level === 2;
     battleTracers.group.visible = false;
     const credit = document.getElementById('battle-credit');
@@ -1206,23 +1432,17 @@ function loadBackgroundBattle(): void {
 function loadLevelTwoDestroyer(): void {
   if (levelTwoDestroyer || levelTwoDestroyerLoading) return;
   levelTwoDestroyerLoading = new GLTFLoader().loadAsync(`${ASSETS_PATH}/low-poly-imperial-star-destroyer.glb`)
-    .then(async gltf => {
-      let variant: THREE.Object3D | null = null;
-      try {
-        variant = destroyer ? destroyer.clone(true) : (await new GLTFLoader().loadAsync(`${ASSETS_PATH}/destructor_pesado_imperial_isd_1/scene.gltf`)).scene;
-        variant.position.set(0, 0, 0); variant.rotation.set(0, 0, 0); variant.scale.set(1, 1, 1);
-      } catch (error) {
-        console.warn('Could not load the alternate Star Destroyer:', error);
-      }
-      levelTwoAlternateDestroyerLoaded = !!variant;
-      const fleet = createImperialCapitalShips(gltf.scene, variant);
+    .then(gltf => {
+      const fleet = createImperialCapitalShips(gltf.scene);
       levelTwoDestroyer = fleet.group; levelTwoImperialShips = fleet.ships;
+      fleet.ships.forEach((ship: any) => capitalMotion.register({ id: `imperial-${ship.layoutIndex}`,
+        position: ship.position, quaternion: ship.orientation, forward: ship.forward, onUpdate: ship.applyPose }));
       scene.add(levelTwoDestroyer);
       levelTwoDestroyer.visible = level === 2;
       const credit = document.getElementById('level-two-destroyer-credit');
       if (credit) credit.hidden = level !== 2;
       const alternateCredit = document.getElementById('level-two-alternate-credit');
-      if (alternateCredit) alternateCredit.hidden = level !== 2 || !levelTwoAlternateDestroyerLoaded;
+      if (alternateCredit) alternateCredit.hidden = true;
     })
     .catch(error => console.warn('Could not load the level 2 Star Destroyer:', error))
     .finally(() => { levelTwoDestroyerLoading = null; });
@@ -1230,7 +1450,16 @@ function loadLevelTwoDestroyer(): void {
 
 function setLevelEnvironment(nextLevel: number): void {
   if (deathStarCloseup) setCloseup(false);
+  if (wreckCloseup) setWreckCloseup(false);
   level = nextLevel;
+  if (level === 2) capitalMotion.reset();
+  setEnvironmentLightingLevel(scene, level);
+  void nebulaBackdrop.setActive(level === 2).catch(error => console.warn('Could not load level 2 nebula:', error));
+  if (level !== 2) {
+    if (debrisStartTimer !== null) { window.clearTimeout(debrisStartTimer); debrisStartTimer = null; }
+    void debrisController.setActive(false);
+    void destroyedCapital.setActive(false);
+  }
   if (level !== 2) alliedSquadron?.setEncounter(1, 1);
   if (nextWaveSelect) {
     const lastWave = level === 2 ? 4 : 6;
@@ -1249,10 +1478,12 @@ function setLevelEnvironment(nextLevel: number): void {
   if (level === 2) loadLevelTwoDestroyer();
   if (level === 2 && !capitalFire) {
     capitalFire = createCapitalFire({ camera,
+      onShipExplosion: (position: THREE.Vector3, target: { size: number }) =>
+        explosions.trigger(position, THREE.MathUtils.clamp(target.size * .06, 40, 100), undefined, { silent: true, naturalImpact: true }),
       getImperials: () => levelTwoDestroyer?.visible ? (levelTwoImperialShips ?? []) : [],
       getRebels: () => {
         const available = backgroundBattle?.group.visible ? [...backgroundBattle.capitalShips] : [];
-        for (const ship of LEVEL_TWO_CAPITAL_LAYOUT.additional) if (extraRebelShips.get(ship.key)?.visible) available.push(ship);
+        for (const [key, ship] of extraRebelShipStates) if (extraRebelShips.get(key)?.visible) available.push(ship);
         return available;
       }
     });
@@ -1282,12 +1513,10 @@ function setLevelEnvironment(nextLevel: number): void {
   deathStarLight.visible = level === 2;
   levelTwoFillLight.visible = level === 2;
   battleTracers.group.visible = level === 2 && !backgroundBattle;
-  const credit = document.getElementById('death-star-credit');
-  if (credit) credit.hidden = level !== 2;
   const destroyerCredit = document.getElementById('level-two-destroyer-credit');
   if (destroyerCredit) destroyerCredit.hidden = level !== 2 || !levelTwoDestroyer;
   const alternateCredit = document.getElementById('level-two-alternate-credit');
-  if (alternateCredit) alternateCredit.hidden = level !== 2 || !levelTwoAlternateDestroyerLoaded;
+  if (alternateCredit) alternateCredit.hidden = true;
   const battleCredit = document.getElementById('battle-credit');
   if (battleCredit) battleCredit.hidden = level !== 2 || !backgroundBattle;
   const venatorCredit = document.getElementById('venator-credit');
@@ -1321,11 +1550,15 @@ async function loadOriginalDeathStar(): Promise<THREE.Object3D> {
   const backdrop = new THREE.Group();
   model.position.sub(center);
   backdrop.add(model);
-  backdrop.scale.setScalar(8000 / dimension);
+  backdrop.scale.setScalar(DEATH_STAR_RADIUS * 2 / dimension);
   backdrop.position.set(0, -1800, -8500);
   backdrop.visible = false;
   scene.add(backdrop);
   return backdrop;
+}
+
+function getDeathStarApproach(): { center: THREE.Vector3; radius: number } | undefined {
+  return deathStar ? { center: deathStar.getWorldPosition(new THREE.Vector3()), radius: DEATH_STAR_RADIUS } : undefined;
 }
 
 async function startLevelTwo(): Promise<void> {
@@ -1361,18 +1594,12 @@ async function startLevelTwo(): Promise<void> {
   moveFlightTowardBackdrop(player.root, deathStar);
   setLevelEnvironment(2);
   wave = 1;
-  if (!alliedSquadron && player.model) {
-    alliedSquadron = createAlliedSquadron({
-      scene, player: player.root, model: player.model,
-      getTargets: () => enemies.getAllyTargets(),
-      hitTarget: (target: THREE.Object3D) => enemies.hitByAlly(target, onEnemyDestroyed),
-      createEffects: (root: THREE.Object3D) => player.createAlliedEffects(root),
-      camera, onStatusChange: updateAllyIcons
-    });
-  }
+  ensureAlliedSquadron();
   alliedSquadron?.setEncounter(1, 1);
   alliedSquadron?.setEncounter(2, wave);
   arrivalFocusUntil = 0;
+  arrivalControlLocked = false;
+  followingWaveArrival = false;
   arrivalFocusTarget = null;
   arrivalFocusCamera = null;
   arrivalFocusUp = null;
@@ -1381,17 +1608,33 @@ async function startLevelTwo(): Promise<void> {
   resetFlightView(camera, player.root, smoothedLook, prevPlayerPos, CAMERA_RIG.cameraOffset, CAMERA_RIG.lookOffset);
   resetEnemyIcons([]);
   try {
-    const encounter = levelTwoWave(1)!;
-    if (!await enemies.reset(encounter.fighters, player, undefined, encounter.interceptors, encounter.includeAlpha, EnemyType.Patrol, true)) return;
-    resetEnemyIcons(enemies.getEnemyTypes());
-    enemies.setActive(true);
-    enemies.setFireEnabled(true);
+    if (!await enemies.reset(0, player, undefined, 0, false, EnemyType.Patrol, true, getDeathStarApproach())) return;
+    if (level !== 2 || !gameStarted) return;
+    seenEnemyTypes.delete(EnemyType.Shuttle);
+    firstWaveTimer = window.setTimeout(async () => {
+      firstWaveTimer = null;
+      if (level !== 2 || !gameStarted || player.isDestroyed()) return;
+      const encounter = levelTwoWave(1)!;
+      if (!await enemies.reset(encounter.fighters, player, undefined, encounter.interceptors, encounter.includeAlpha, EnemyType.Patrol, true, getDeathStarApproach())) return;
+      if (level !== 2 || !gameStarted || player.isDestroyed()) return;
+      resetEnemyIcons(enemies.getEnemyTypes());
+      enemies.setActive(true); enemies.setFireEnabled(enemyFireEnabled);
+      setArrivalFocusFromEnemies();
+    }, FIRST_WAVE_DELAY_MS);
+    if (debrisStartTimer !== null) window.clearTimeout(debrisStartTimer);
+    debrisStartTimer = window.setTimeout(() => {
+      debrisStartTimer = null;
+      if (level === 2) { void debrisController.setActive(true); void destroyedCapital.setActive(true); }
+    }, 1200);
   } finally { levelTransition = false; }
 }
 
 async function restartGame(): Promise<void> {
+  arrivalControlLocked = false;
   setLevelEnvironment(1);
   clearWinTimer();
+  if (firstWaveTimer !== null) { window.clearTimeout(firstWaveTimer); firstWaveTimer = null; }
+  enemies.cancelPendingReset();
   winPending = false;
   gameStarted = false;
   if (resultModal) resultModal.classList.add('hidden');

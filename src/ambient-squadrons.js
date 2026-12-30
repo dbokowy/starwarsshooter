@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { orientForward, steerForward } from './flight-steering.js';
 import { BACKGROUND_SPEED_MULTIPLIER, dogfightIntercept, rollDuringFlight } from './dogfight-maneuvers.js';
-import { createFighterTrails } from './fighter-trails.js';
+import { createFighterTrails, DECORATIVE_RENDER_DISTANCE } from './fighter-trails.js';
+import { createDecorativeDogfightFire, replacementPosition } from './decorative-dogfight-fire.js';
 
 // Small, distant craft use shared low-polygon silhouettes; nearby ships retain
 // the detailed models and engine effects in background-battle.js.
@@ -52,17 +53,20 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
     }
   }
   const rebels = fighters.filter(f => f.side === 'rebel'), ties = fighters.filter(f => f.side === 'empire');
-  const flightTrails = createFighterTrails({ fighters, group, camera });
+  const flightTrails = createFighterTrails({ fighters, group, camera, maxDistance: DECORATIVE_RENDER_DISTANCE });
   const trail = new THREE.InstancedMesh(new THREE.CylinderGeometry(.2, .4, 18, 4),
-    new THREE.MeshBasicMaterial({ color: 0xff9a88, transparent: true, opacity: .48, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), rebels.length * 4);
+    new THREE.MeshBasicMaterial({ color: 0x75baff, transparent: true, opacity: .48, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), rebels.length * 4);
   trail.name = 'ambient-engine-exhaust'; trail.geometry.rotateX(Math.PI / 2); trail.frustumCulled = false; trail.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(trail);
   const beamGeometry = new THREE.CylinderGeometry(.23, .23, 12, 4);
   const shotMeshes = [0xff5555, 0x74ff76].map(color => {
     const mesh = new THREE.InstancedMesh(beamGeometry, new THREE.MeshBasicMaterial({ color, fog: false }), 8);
     mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(mesh); return mesh;
   });
-  const shots = Array.from({ length: 16 }, () => ({ visible: false }));
-  const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), sphere = new THREE.Sphere(new THREE.Vector3(), 60);
+  const shots = Array.from({ length: 16 }, () => ({ visible: false, position: new THREE.Vector3() }));
+  const fire = createDecorativeDogfightFire({ shots, period: 4.1, duration: .4, stagger: .47, cooldown: 10,
+    canHit: fighter => !camera || fighter.root.visible,
+    onHit: (fighter, time) => destroyFighter(fighter, time) });
+  const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), sphere = new THREE.Sphere(new THREE.Vector3(), 60), cameraPosition = new THREE.Vector3();
   const matrix = new THREE.Matrix4(), local = new THREE.Matrix4(), rotation = new THREE.Quaternion();
   const scale = new THREE.Vector3(1, 1, 1), beamScale = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
   const relative = new THREE.Vector3(), steer = new THREE.Vector3(), aim = new THREE.Vector3(), tangent = new THREE.Vector3();
@@ -71,11 +75,14 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
   const segment = new THREE.Line3(), previous = new THREE.Vector3(), closest = new THREE.Vector3();
   let lastTime = 0;
 
-  function place(fighter, index) {
+  function place(fighter, index, replacement = false) {
     const lane = fighter.side === 'empire' ? index % ties.length : index;
     const angle = lane * 2.399963, radius = 750 + (lane % 7) * 340;
-    fighter.position.copy(player.position).add(new THREE.Vector3(Math.sin(angle) * radius, Math.sin(lane * 1.7) * 500, Math.cos(angle) * radius));
-    if (fighter.side === 'empire') fighter.position.add(new THREE.Vector3(55, 25, -75));
+    if (replacement) replacementPosition(fighter.position, player, camera, lane);
+    else {
+      fighter.position.copy(player.position).add(new THREE.Vector3(Math.sin(angle) * radius, Math.sin(lane * 1.7) * 500, Math.cos(angle) * radius));
+      if (fighter.side === 'empire') fighter.position.add(new THREE.Vector3(55, 25, -75));
+    }
     // Keep the wider spawn volume outside the Death Star's visible surface.
     stationOffset.subVectors(fighter.position, stationCenter);
     if (stationOffset.lengthSq() < 5200 * 5200) {
@@ -83,6 +90,7 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
       fighter.position.copy(stationCenter).addScaledVector(stationOffset.normalize(), 5200);
     }
     fighter.velocity.set(Math.cos(angle), .12 * Math.sin(lane), -Math.sin(angle)).normalize().multiplyScalar((fighter.side === 'empire' ? 487.5 : 425) * BACKGROUND_SPEED_MULTIPLIER);
+    if (replacement) fighter.velocity.subVectors(player.position, fighter.position).normalize().multiplyScalar((fighter.side === 'empire' ? 487.5 : 425) * BACKGROUND_SPEED_MULTIPLIER);
     aim.copy(fighter.position).add(fighter.velocity);
     look.lookAt(fighter.position, aim, up);
     fighter.root.quaternion.setFromRotationMatrix(look);
@@ -90,6 +98,7 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
   }
   function reset() {
     lastTime = 0;
+    fire.reset();
     flightTrails.reset();
     rebels.forEach((f, i) => place(f, i)); ties.forEach((f, i) => place(f, i));
     update(0, 0);
@@ -97,10 +106,10 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
   function update(time, delta) {
     lastTime = time;
     const dt = Math.min(Math.max(delta, 0), .1);
-    if (camera) { camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
+    if (camera) { camera.updateMatrixWorld(); camera.getWorldPosition(cameraPosition); frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
     const counts = { xwing: 0, tie: 0 }; let trailCount = 0;
     for (const fighter of fighters) {
-      if (!fighter.alive && time >= fighter.respawnAt) place(fighter, fighter.lane);
+      if (!fighter.alive && time >= fighter.respawnAt) place(fighter, fighter.lane, true);
       const opponents = fighter.side === 'rebel' ? ties : rebels;
       fighter.target = opponents[fighter.lane % opponents.length];
       if (!fighter.target.alive) fighter.target = opponents.find(other => other.alive) ?? null;
@@ -144,7 +153,7 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
         if (fighter.type === 'xwing') rollDuringFlight(fighter, time, dt, fighter.lane);
       }
       sphere.center.copy(fighter.position);
-      fighter.root.visible = fighter.alive && (!camera || frustum.intersectsSphere(sphere));
+      fighter.root.visible = fighter.alive && (!camera || (fighter.position.distanceToSquared(cameraPosition) <= DECORATIVE_RENDER_DISTANCE ** 2 && frustum.intersectsSphere(sphere)));
       if (!fighter.root.visible) continue;
       matrix.compose(fighter.position, fighter.root.quaternion, scale);
       meshes.get(fighter.type).setMatrixAt(counts[fighter.type]++, matrix);
@@ -161,16 +170,20 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
     const shotCounts = [0, 0];
     shots.forEach((shot, i) => {
       const from = i % 2 ? ties[(i >> 1) % ties.length] : rebels[(i >> 1) % rebels.length], to = from.target;
-      const phase = (time + i * .47) % 4.1;
-      shot.visible = !!to && from.alive && to.alive && phase < .28;
-      if (!shot.visible) return;
-      shotPosition.copy(from.position).lerp(to.position, phase / .28); sphere.center.copy(shotPosition);
+      if (!fire.step(i, time, from, to, group.visible)) return;
+      shotPosition.copy(shot.position); sphere.center.copy(shotPosition);
       if (camera && !frustum.intersectsSphere(sphere)) return;
-      shotDirection.subVectors(to.position, from.position).normalize();
+      shotDirection.copy(shot.direction);
       rotation.setFromUnitVectors(up, shotDirection); matrix.compose(shotPosition, rotation, beamScale);
       const side = i % 2; shotMeshes[side].setMatrixAt(shotCounts[side]++, matrix);
     });
     shotMeshes.forEach((mesh, i) => { mesh.count = shotCounts[i]; mesh.instanceMatrix.needsUpdate = true; });
+  }
+  function destroyFighter(fighter, time, showExplosion = true) {
+    if (!fighter.alive) return;
+    flightTrails.clear(fighter);
+    fighter.alive = false; fighter.root.visible = false; fighter.respawnAt = time + 6;
+    if (showExplosion) onFighterDestroyed(fighter.position.clone(), fighter.side);
   }
   function hitPlayerBullets(bullets, delta) {
     if (!group.visible) return 0;
@@ -181,10 +194,8 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
       const stationary = previous.distanceToSquared(bullet.mesh.position) < 1e-10;
       const fighter = fighters.find(f => f.alive && (stationary ? closest.copy(bullet.mesh.position) : segment.closestPointToPoint(f.position, true, closest)).distanceToSquared(f.position) < 9 * 9);
       if (!fighter) continue;
-      flightTrails.clear(fighter);
-      fighter.alive = false; fighter.root.visible = false; fighter.respawnAt = lastTime + 6;
+      destroyFighter(fighter, lastTime);
       bullet.mesh.removeFromParent(); bullets.splice(i, 1); hits++;
-      onFighterDestroyed(fighter.position.clone(), fighter.side);
     }
     return hits;
   }

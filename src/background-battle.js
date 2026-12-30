@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { orientForward, steerForward } from './flight-steering.js';
 import { BACKGROUND_SPEED_MULTIPLIER, dogfightIntercept, rollDuringFlight } from './dogfight-maneuvers.js';
-import { createFighterTrails } from './fighter-trails.js';
+import { createFighterTrails, DECORATIVE_RENDER_DISTANCE } from './fighter-trails.js';
+import { createDecorativeDogfightFire, replacementPosition } from './decorative-dogfight-fire.js';
 export { createCapitalFire } from './capital-fire.js';
 
 // Positions are in world coordinates relative to the starting flight view.
@@ -28,8 +29,40 @@ for (const ships of Object.values(LEVEL_TWO_CAPITAL_LAYOUT)) {
   for (const ship of ships) {
     ship.position.sub(stationCenter).multiplyScalar(2).add(stationCenter);
     ship.size *= 2;
+    // Larger hulls need more separation while retaining the two sides of the battle.
+    ship.position.x *= 1.5;
+    ship.position.y *= 1.2;
+    ship.size *= 3;
   }
 }
+LEVEL_TWO_CAPITAL_LAYOUT.imperial[0].position.z = -2600;
+LEVEL_TWO_CAPITAL_LAYOUT.imperial[2].position.z += 3500;
+LEVEL_TWO_CAPITAL_LAYOUT.frigates[0].position.z = -2550;
+// Exchange the left frigate and the outer Venator without moving the other ships.
+[LEVEL_TWO_CAPITAL_LAYOUT.frigates[0].position, LEVEL_TWO_CAPITAL_LAYOUT.additional[1].position] =
+  [LEVEL_TWO_CAPITAL_LAYOUT.additional[1].position, LEVEL_TWO_CAPITAL_LAYOUT.frigates[0].position];
+// Two hulls sit beneath the fighters to give the battle a lower depth layer.
+LEVEL_TWO_CAPITAL_LAYOUT.imperial[1].position.set(-5300, -4600, 4300);
+LEVEL_TWO_CAPITAL_LAYOUT.additional[0].position.set(5000, -4300, 2400);
+// Spread the large ships away from the initial flight position without changing
+// their left/right formation or moving them toward the station.
+const flightStart = new THREE.Vector3(0, 0, 40).lerp(stationCenter, 1 / 3);
+for (const ships of Object.values(LEVEL_TWO_CAPITAL_LAYOUT)) {
+  for (const ship of ships) {
+    ship.position.sub(flightStart).multiplyScalar(1.16).add(flightStart);
+    // Widen and deepen the formation without flattening its altitude layers.
+    ship.position.x = flightStart.x + (ship.position.x - flightStart.x) * 1.3 * 1.3;
+    ship.position.z = flightStart.z + (ship.position.z - flightStart.z) * 1.3 * 1.3;
+  }
+}
+
+// Shift the stationary wreck left and down from the approach view. Debris
+// clustered around it uses the same center, while the nearby starting lanes stay put.
+export const DESTROYED_CAPITAL_POSITION = flightStart.clone()
+  .lerp(LEVEL_TWO_CAPITAL_LAYOUT.imperial[1].position, .14).add(new THREE.Vector3(500, -425, 375));
+export const DESTROYED_CAPITAL_LENGTH = 4800;
+export const DESTROYED_CAPITAL_ROTATION = new THREE.Euler(.6, .15, -.08);
+LEVEL_TWO_CAPITAL_LAYOUT.imperial[1].position.set(-9500, -5000, -800);
 
 // For distant placements, keep the full rotated bounding box behind the flight limit.
 function safeBackgroundScale(fleet, position, yaw, requestedSize) {
@@ -114,31 +147,38 @@ function splitStaticFleet(group, fleet, ships) {
   }
 }
 
-export function createImperialCapitalShips(model, variant = null) {
+export function createImperialCapitalShips(model) {
   const group = new THREE.Group(); group.visible = false;
-  const fleet = makeFleet(group, model, variant ? 2 : 3, 1, true);
+  const fleet = makeFleet(group, model, 2, 1, true);
   improveCapitalReadability(fleet, 0.15, 0.8);
-  const otherFleet = variant ? makeFleet(group, variant, 1, 1, true) : null;
   // The downloaded Imperial model points along +X in its own coordinates.
-  const ships = LEVEL_TWO_CAPITAL_LAYOUT.imperial.map(ship => ({ ...ship, position: ship.position.clone(), surfaceMeshes: [] }));
+  const ships = LEVEL_TWO_CAPITAL_LAYOUT.imperial.map((ship, layoutIndex) => ({ ...ship, layoutIndex, position: ship.position.clone(), surfaceMeshes: [] })).filter(ship => ship.layoutIndex !== 1);
   const rebelCenter = LEVEL_TWO_CAPITAL_LAYOUT.frigates.reduce((center, ship) => center.add(ship.position), new THREE.Vector3()).multiplyScalar(1 / LEVEL_TWO_CAPITAL_LAYOUT.frigates.length);
   const matrix = new THREE.Matrix4(), final = new THREE.Matrix4();
   const scale = new THREE.Vector3();
   const rotation = new THREE.Quaternion();
   ships.forEach((ship, i) => {
-    const isVariant = !!otherFleet && i === 0;
-    const currentFleet = isVariant ? otherFleet : fleet;
-    const yaw = isVariant
-      ? Math.atan2(rebelCenter.x - ship.position.x, rebelCenter.z - ship.position.z)
-      : Math.atan2(ship.position.z - rebelCenter.z, rebelCenter.x - ship.position.x);
+    const yaw = Math.atan2(ship.position.z - rebelCenter.z, rebelCenter.x - ship.position.x);
     rotation.setFromEuler(new THREE.Euler(0, yaw, 0));
-    scale.setScalar(safeBackgroundScale(currentFleet, ship.position, yaw, ship.size));
+    ship.orientation = rotation.clone();
+    ship.forward = new THREE.Vector3(1, 0, 0).applyQuaternion(ship.orientation).normalize();
+    scale.setScalar(safeBackgroundScale(fleet, ship.position, yaw, ship.size));
     matrix.compose(ship.position, rotation, scale);
-    for (const part of currentFleet.parts) { final.multiplyMatrices(matrix, part.local); part.mesh.setMatrixAt(isVariant ? 0 : (otherFleet ? i - 1 : i), final); }
+    for (const part of fleet.parts) { final.multiplyMatrices(matrix, part.local); part.mesh.setMatrixAt(i, final); }
   });
-  for (const part of [...fleet.parts, ...(otherFleet?.parts || [])]) part.mesh.instanceMatrix.needsUpdate = true;
-  splitStaticFleet(group, fleet, otherFleet ? ships.slice(1) : ships);
-  if (otherFleet) splitStaticFleet(group, otherFleet, ships.slice(0, 1));
+  for (const part of fleet.parts) part.mesh.instanceMatrix.needsUpdate = true;
+  splitStaticFleet(group, fleet, ships);
+  for (const ship of ships) {
+    const initialPosition = ship.position.clone(), inverseInitial = ship.orientation.clone().invert();
+    const initialMatrices = ship.surfaceMeshes.map(mesh => mesh.matrix.clone());
+    const pivot = new THREE.Matrix4().makeTranslation(-initialPosition.x, -initialPosition.y, -initialPosition.z);
+    const transform = new THREE.Matrix4(), delta = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+    ship.applyPose = () => {
+      delta.copy(ship.orientation).multiply(inverseInitial);
+      transform.compose(ship.position, delta, one).multiply(pivot);
+      ship.surfaceMeshes.forEach((mesh, index) => { mesh.matrix.multiplyMatrices(transform, initialMatrices[index]); mesh.matrixWorldNeedsUpdate = true; });
+    };
+  }
   return { group, ships };
 }
 
@@ -183,7 +223,7 @@ export function createRebelCapitalShip(source, { position, size }) {
   const desired = station.sub(position);
   group.rotation.y = Math.atan2(desired.x, desired.z) - Math.atan2(bow.x, bow.z);
   group.scale.setScalar(safeBackgroundScale({ scale: 1 / longest, halfSize: dimensions.multiplyScalar(0.5) }, position, group.rotation.y, size));
-  return { group };
+  return { group, bow };
 }
 
 export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, player = new THREE.Object3D(), camera = null, createEffects = () => null, onFighterDestroyed = () => {} }) {
@@ -202,30 +242,47 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
     if (side === 'empire') root.position.addScaledVector(velocity.clone().normalize(), -45);
     return {side, root, position:root.position, velocity, target:null, alive:true, respawnAt:0, nextDecision:0, waypoint:new THREE.Vector3()};
   });
-  const flightTrails = createFighterTrails({ fighters, group, camera });
+  const flightTrails = createFighterTrails({ fighters, group, camera, maxDistance: DECORATIVE_RENDER_DISTANCE });
   const effectFrame = new THREE.Matrix4().makeScale(fleets[0].scale, fleets[0].scale, fleets[0].scale).multiply(fleets[0].origin);
   const effects = createEffects(fighters.slice(0, perSide).map(fighter => fighter.root), group, effectFrame);
   // The frigate's named front hull faces +Z; its engine glows face -Z.
   const station = new THREE.Vector3(0, -1800, -8500);
   const capitalShips = LEVEL_TWO_CAPITAL_LAYOUT.frigates.map((ship, index) => ({ ...ship, position: ship.position.clone(), basePosition: ship.position.clone(), surfaceMeshes: fleets[2].parts.map(part => part.mesh), surfaceInstanceId: index }));
-  for (const ship of capitalShips) ship.yaw = Math.atan2(station.x - ship.position.x, station.z - ship.position.z);
+  for (const ship of capitalShips) {
+    ship.yaw = Math.atan2(station.x - ship.position.x, station.z - ship.position.z);
+    ship.orientation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ship.yaw, 0));
+    ship.forward = new THREE.Vector3(0, 0, 1).applyQuaternion(ship.orientation).normalize();
+  }
   const shots = [];
   const shotGeometry = new THREE.CylinderGeometry(0.18, 0.18, 7, 5);
   for (let i = 0; i < 4; i++) {
     const shot = new THREE.Mesh(shotGeometry, new THREE.MeshBasicMaterial({ color: i % 2 ? 0x70ff76 : 0xff5555, fog: false }));
     shot.visible = false; group.add(shot); shots.push(shot);
   }
-  const position = new THREE.Vector3(), quaternion = new THREE.Quaternion(), matrix = new THREE.Matrix4(), final = new THREE.Matrix4();
-  const unitScale = new THREE.Vector3(), euler = new THREE.Euler();
+  const fire = createDecorativeDogfightFire({ shots, period: 3.7, duration: .4, stagger: .91, cooldown: 9,
+    canHit: fighter => !camera || fighter.root.visible,
+    onHit: (fighter, time) => destroyFighter(fighter, time) });
+  const matrix = new THREE.Matrix4(), final = new THREE.Matrix4();
+  const unitScale = new THREE.Vector3();
   const shotDirection = new THREE.Vector3(), shotAxis = new THREE.Vector3(0, 1, 0);
   const steer = new THREE.Vector3(), relative = new THREE.Vector3(), tangent = new THREE.Vector3(), aim = new THREE.Vector3();
   const look = new THREE.Matrix4(), worldUp = new THREE.Vector3(0, 1, 0);
-  const fighterFrustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4(), fighterSphere = new THREE.Sphere(new THREE.Vector3(), 60);
+  const fighterFrustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4(), fighterSphere = new THREE.Sphere(new THREE.Vector3(), 60), cameraPosition = new THREE.Vector3();
   const segment = new THREE.Line3(), previous = new THREE.Vector3(), closest = new THREE.Vector3();
   let lastTime = 0;
+  const frigateFleet = fleets[2];
+  capitalShips.forEach((ship, i) => {
+    ship.applyPose = () => {
+      unitScale.setScalar(safeBackgroundScale(frigateFleet, ship.position, ship.yaw, ship.size));
+      matrix.compose(ship.position, ship.orientation, unitScale);
+      for (const part of frigateFleet.parts) { final.multiplyMatrices(matrix, part.local); part.mesh.setMatrixAt(i, final); part.mesh.instanceMatrix.needsUpdate = true; }
+    };
+  });
   function reset() {
     lastTime = 0;
+    fire.reset();
     flightTrails.reset();
+    for (const ship of capitalShips) ship.applyPose();
     fighters.forEach((fighter, index) => {
       const lane = index % perSide;
       const x = lane === 1 ? 105 : lane === 2 ? -160 : -95;
@@ -245,6 +302,7 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
     const dt = Math.min(Math.max(delta, 0), 0.1);
     if (camera) {
       camera.updateMatrixWorld();
+      camera.getWorldPosition(cameraPosition);
       fighterFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     }
     for (let side = 0; side < 2; side++) {
@@ -254,7 +312,11 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
         const fighter = fighters[side * perSide + i];
         if (!fighter.alive && time >= fighter.respawnAt) {
           fighter.alive = true; fighter.root.visible = true;
-          fighter.position.copy(player.position).add(new THREE.Vector3(i === 1 ? 300 : -300, 90 - i * 65, -650 - side * 50));
+          replacementPosition(fighter.position, player, camera, i + side);
+          const stationDistance = fighter.position.distanceTo(station);
+          if (stationDistance < 4400) fighter.position.sub(station).normalize().multiplyScalar(4400).add(station);
+          fighter.velocity.subVectors(player.position, fighter.position).normalize().multiplyScalar((side ? 525 : 437.5) * BACKGROUND_SPEED_MULTIPLIER);
+          orientForward(fighter.root.quaternion, fighter.velocity);
           fighter.nextDecision = 0;
         }
         const opponent = fighters[(side ? 0 : perSide) + i];
@@ -293,7 +355,7 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
           if (!side) rollDuringFlight(fighter, time, dt, i);
         }
         fighterSphere.center.copy(fighter.position);
-        fighter.root.visible = fighter.alive && (!camera || fighterFrustum.intersectsSphere(fighterSphere));
+        fighter.root.visible = fighter.alive && (!camera || (fighter.position.distanceToSquared(cameraPosition) <= DECORATIVE_RENDER_DISTANCE ** 2 && fighterFrustum.intersectsSphere(fighterSphere)));
         if (fighter.root.visible) {
           matrix.compose(fighter.position, fighter.root.quaternion, unitScale);
           for (const part of fleet.parts) { final.multiplyMatrices(matrix, part.local); part.mesh.setMatrixAt(visibleCount, final); }
@@ -309,26 +371,20 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
     }
     flightTrails.update(dt);
     effects?.update(fighters.slice(0, perSide).map(fighter => fighter.velocity.length()), time);
-    const frigateFleet = fleets[2];
-    capitalShips.forEach((ship, i) => {
-      position.copy(ship.basePosition); position.x += Math.sin(time * 0.035 + i) * 100;
-      ship.position.copy(position);
-      unitScale.setScalar(safeBackgroundScale(frigateFleet, position, ship.yaw, ship.size));
-      quaternion.setFromEuler(euler.set(0, ship.yaw, 0)); matrix.compose(position, quaternion, unitScale);
-      for (const part of frigateFleet.parts) { final.multiplyMatrices(matrix, part.local); part.mesh.setMatrixAt(i, final); }
-    });
-    for (const part of frigateFleet.parts) part.mesh.instanceMatrix.needsUpdate = true;
     for (let i = 0; i < shots.length; i++) {
-      const phase = (time + i * 0.91) % 3.7;
-      const shot = shots[i]; shot.visible = phase < 0.33;
+      const shot = shots[i];
       const rebel = fighters[i % perSide], tieFighter = fighters[perSide + (i % perSide)];
-      shot.visible = shot.visible && rebel.alive && tieFighter.alive;
-      const a = rebel.position, b = tieFighter.position;
-      const start = i % 2 ? b : a, end = i % 2 ? a : b;
-      shot.position.copy(start).lerp(end, Math.min(1, phase / 0.33));
-      shotDirection.subVectors(end, start).normalize();
+      const from = i % 2 ? tieFighter : rebel;
+      if (!fire.step(i, time, from, from.target, group.visible)) continue;
+      shotDirection.copy(shot.direction);
       shot.quaternion.setFromUnitVectors(shotAxis, shotDirection);
     }
+  }
+  function destroyFighter(fighter, time, showExplosion = true) {
+    if (!fighter.alive) return;
+    flightTrails.clear(fighter);
+    fighter.alive = false; fighter.root.visible = false; fighter.respawnAt = time + 6;
+    if (showExplosion) onFighterDestroyed(fighter.position.clone(), fighter.side);
   }
   function hitPlayerBullets(bullets, delta) {
     if (!group.visible) return 0;
@@ -340,18 +396,16 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
       const stationary = previous.distanceToSquared(bullet.mesh.position) < 1e-10;
       const fighter = fighters.find(candidate => candidate.alive && (stationary ? closest.copy(bullet.mesh.position) : segment.closestPointToPoint(candidate.position, true, closest)).distanceToSquared(candidate.position) < 9 * 9);
       if (!fighter) continue;
-      flightTrails.clear(fighter);
-      fighter.alive = false; fighter.root.visible = false; fighter.respawnAt = lastTime + 6;
+      destroyFighter(fighter, lastTime);
       bullet.mesh.removeFromParent(); bullets.splice(i, 1); hits++;
-      onFighterDestroyed(fighter.position.clone(), fighter.side);
     }
     return hits;
   }
   reset();
-  // The frigate only drifts by 100 units; include that drift in its stable bound.
+  // Account for the entire bounded orbit in the frigate's stable culling bound.
   for (const part of fleets[2].parts) {
     part.mesh.computeBoundingSphere();
-    part.mesh.boundingSphere.radius += 100;
+    part.mesh.boundingSphere.radius += 2500;
     part.mesh.frustumCulled = true;
   }
   return { group, fighters, capitalShips, shots, update, reset, hitPlayerBullets };

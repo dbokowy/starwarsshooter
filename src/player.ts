@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Bullet, InputState, PlayArea, PlayerConfig } from './types.js';
 import { EngineFlames } from './effects.js';
 import { createPlayerBoostTrails } from './player-boost-trails.js';
+import { createElectricDamage } from './electric-damage.js';
+import { createPlayerDamageVisuals } from './player-damage-visuals.js';
 
 export type PlayerState = {
   root: THREE.Object3D;
@@ -29,6 +31,8 @@ export class PlayerController {
   private lastShot = 0;
   private readonly engineFlames: EngineFlames;
   private readonly boostWingTrails: ReturnType<typeof createPlayerBoostTrails>;
+  private readonly electricDamage = createElectricDamage({ root: this.root, size: 8, spatial: true });
+  private readonly damageVisuals: ReturnType<typeof createPlayerDamageVisuals>;
   private fireBuffer: AudioBuffer | null = null;
   private destroyed = false;
   private rolling = false;
@@ -103,13 +107,14 @@ export class PlayerController {
     this.root.rotation.order = 'YXZ'; // keep pitch intuitive after yaw
     this.root.position.copy(this.startPosition);
     this.scene.add(this.root);
+    this.damageVisuals = createPlayerDamageVisuals({ scene: this.scene, root: this.root });
   }
 
   setFireSound(buffer: AudioBuffer): void {
     this.fireBuffer = buffer;
   }
 
-  private handleBoostAudio(input: InputState): void {
+  private handleBoostAudio(input: Pick<InputState, 'boost' | 'overboost'>): void {
     const boostDown = input.boost;
     const risingEdge = boostDown && !this.boostPressedLast;
     const normalBoostActive = boostDown && !input.overboost;
@@ -211,6 +216,8 @@ export class PlayerController {
   fullyHeal(): void {
     const wasBelowMax = this.health < this.config.maxHealth;
     this.health = this.config.maxHealth;
+    this.electricDamage.setDamaged(false);
+    this.damageVisuals.setHealth(1);
     this.hitFlashTimer = 0;
     if (wasBelowMax) {
       this.shieldFlashTimer = this.shieldFlashDuration;
@@ -232,6 +239,8 @@ export class PlayerController {
     model.position.copy(positionOffset);
     this.baseModelPosition.copy(model.position);
     this.root.add(model);
+    this.damageVisuals.attachModel(model);
+    this.damageVisuals.setHealth(this.health / this.config.maxHealth);
     this.engineFlames.attach(); // keep previous relative offsets (parented to root)
     this.addHitFlash();
     this.addShieldFlash();
@@ -246,8 +255,18 @@ export class PlayerController {
     this.handleRollInput(input);
     this.updateTransform(delta, input);
     this.clampToPlayArea();
-    const overboost = input.overboost && this.currentSpeed >= this.config.baseSpeed * this.config.boostMultiplier * .9;
-    this.boostWingTrails.update(delta, this.trailsVisible && overboost);
+    this.damageVisuals.update(delta);
+    const highSpeed = this.currentSpeed >= this.config.baseSpeed * this.config.boostMultiplier * .9;
+    const fullWake = input.overboost && highSpeed;
+    const cruiseWake = input.boost && !input.overboost && highSpeed;
+    this.boostWingTrails.update(delta, this.trailsVisible && (fullWake || cruiseWake), fullWake ? 1 : .5);
+  }
+
+  pauseForPresentation(delta: number): void {
+    if (!this.model || this.destroyed) return;
+    this.handleBoostAudio({ boost: false, overboost: false });
+    this.boostWingTrails.update(delta, false);
+    this.damageVisuals.update(delta);
   }
 
   updateBullets(delta: number): void {
@@ -318,6 +337,9 @@ export class PlayerController {
   takeDamage(amount: number): boolean {
     if (this.destroyed) return false;
     this.health = Math.max(0, this.health - amount);
+    this.damageVisuals.setHealth(this.health / this.config.maxHealth);
+    this.electricDamage.setSeverity((1 - this.health / this.config.maxHealth) / .75);
+    this.electricDamage.setDamaged(this.health > 0 && this.health < this.config.maxHealth);
     this.hitFlashTimer = this.hitFlashDuration;
     if (this.hitSoundBuffer) {
       const hitSound = new THREE.Audio(this.listener);
@@ -340,6 +362,8 @@ export class PlayerController {
     if (this.destroyed) return;
     this.destroyed = true;
     this.health = 0;
+    this.damageVisuals.setHealth(0);
+    this.electricDamage.setDamaged(false);
     this.currentSpeed = 0;
     this.setShipVisible(false);
   }
@@ -348,6 +372,8 @@ export class PlayerController {
     this.destroyed = false;
     this.boostWingTrails.reset();
     this.health = this.config.maxHealth;
+    this.damageVisuals.setHealth(1);
+    this.electricDamage.setDamaged(false);
     this.currentSpeed = this.config.baseSpeed;
     this.turnLean = 0;
     this.verticalLean = 0;
@@ -372,6 +398,8 @@ export class PlayerController {
   }
 
   setShipVisible(visible: boolean): void {
+    this.damageVisuals.setHealth(visible && !this.destroyed ? this.health / this.config.maxHealth : 1);
+    this.electricDamage.setDamaged(visible && !this.destroyed && this.health > 0 && this.health < this.config.maxHealth);
     if (this.model) {
       this.model.visible = visible;
     }
@@ -594,9 +622,13 @@ export class PlayerController {
   }
 
   // Escorts reuse the player's own flame implementation and trail geometry.
-  createAlliedEffects(parent: THREE.Object3D): { update: (speed: number, time: number) => void } {
+  createAlliedEffects(parent: THREE.Object3D): { update: (speed: number, time: number, delta?: number) => void; reset: () => void } {
     const flames = new EngineFlames(parent, this.config.flameOffsets);
     flames.attach();
+    const wingtipZ = this.config.flameOffsets[0]?.z ?? 4.8;
+    const wingtips = (this.config.muzzleOffsets ?? this.config.flameOffsets).map(offset => offset.clone().setZ(wingtipZ));
+    const boostWakes = createPlayerBoostTrails({ scene: this.scene, root: parent, wingtips });
+    boostWakes.group.name = 'allied-boost-wing-trails';
     const trails = this.wingTrails.map(original => {
       const trail = original.clone();
       trail.material = (original.material as THREE.Material).clone();
@@ -605,10 +637,11 @@ export class PlayerController {
       parent.add(trail);
       return trail;
     });
-    return { update: (speed, time) => {
+    return { update: (speed, time, delta = 0) => {
       flames.update(speed, this.config.baseSpeed, this.config.boostMultiplier, time);
       this.updateTrailMeshes(trails, speed, time);
-    } };
+      boostWakes.update(delta, speed > 75);
+    }, reset: () => boostWakes.reset() };
   }
 
   // Share the same flame and trail geometry across the decorative fighters.

@@ -33,7 +33,7 @@ test('background ships maneuver and target only the other decorative faction', a
   assert.ok(Array.from({ length: 60 }, (_, i) => { battle.update(i * .15, .05); return battle.shots.some(s => s.visible); }).some(Boolean));
 });
 
-test('only player bullets can accidentally hit decorative fighters and they respawn', async () => {
+test('player bullets can accidentally hit decorative fighters and they respawn', async () => {
   const { battle } = await setup();
   const scene = new THREE.Scene(); scene.add(battle.group); battle.group.visible = true;
   const fighter = battle.fighters[0], shot = new THREE.Object3D();
@@ -64,4 +64,17 @@ test('every decorative X-wing has four engine exhausts and a flight trail', asyn
   assert.ok(exhaust, 'engine exhaust mesh exists');
   assert.equal(exhaust.count, 25 * 4);
   assert.ok(battle.group.getObjectByName('fighter-flight-trails'));
+});
+
+test('very distant decorative fighters are culled without stopping their simulation', async () => {
+  const camera = new THREE.PerspectiveCamera(70, 16 / 9, .1, 50000);
+  camera.position.copy(start); camera.lookAt(start.clone().add(new THREE.Vector3(0, 0, -1))); camera.updateMatrixWorld(true);
+  const { battle } = await setup(camera);
+  const fighter = battle.fighters.find(f => f.type === 'xwing');
+  fighter.position.copy(start).add(new THREE.Vector3(0, 0, -4000)); battle.update(1, 0);
+  assert.equal(fighter.root.visible, false);
+  const before = fighter.position.clone(); battle.update(1.05, .05);
+  assert.ok(fighter.position.distanceTo(before) > 0);
+  fighter.position.copy(start).add(new THREE.Vector3(0, 0, -500)); battle.update(2, 0);
+  assert.equal(fighter.root.visible, true);
 });

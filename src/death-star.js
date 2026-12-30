@@ -21,8 +21,8 @@ export const LEVEL_TWO_LIGHT_POSITION = START_CAMERA_POSITION.clone().addScaledV
 const LEVEL_TWO_SUN_OFFSET = ORIGINAL_SUN_OFFSET.clone().multiply(new THREE.Vector3(1, 1, -1)).multiplyScalar(5.4);
 export const LEVEL_TWO_SUN_POSITION = START_CAMERA_POSITION.clone().add(LEVEL_TWO_SUN_OFFSET);
 export const LEVEL_TWO_SUN_CORE_SCALE = 160;
-export const LEVEL_TWO_LIGHT_COLOR = 0xffc278;
-export const LEVEL_TWO_LIGHT_INTENSITY = 0.6;
+export const LEVEL_TWO_LIGHT_COLOR = 0xb9dcff;
+export const LEVEL_TWO_LIGHT_INTENSITY = 0.42 * 1.15;
 
 function makeSunDiscTexture() {
   const size = 256, pixels = new Uint8Array(size * size * 4);
@@ -32,12 +32,28 @@ function makeSunDiscTexture() {
     const t = THREE.MathUtils.clamp(radius, 0, 1);
     const edge = Math.max(0, 1 - t * t);
     const fade = Math.exp(-2.2 * t * t) * edge;
-    pixels[i] = 255; pixels[i + 1] = Math.round(255 - 18 * t); pixels[i + 2] = Math.round(255 - 65 * t);
+    pixels[i] = Math.round(255 - 35 * t); pixels[i + 1] = Math.round(255 - 14 * t); pixels[i + 2] = 255;
     pixels[i + 3] = Math.round(255 * fade);
   }
   const texture = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat);
   texture.minFilter = THREE.LinearFilter; texture.magFilter = THREE.LinearFilter; texture.needsUpdate = true;
   return texture;
+}
+
+let levelTwoHaloTexture = null;
+function makeLevelTwoHaloTexture() {
+  if (levelTwoHaloTexture) return levelTwoHaloTexture;
+  const size = 256, pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const t = Math.min(1, Math.hypot((x + .5) / size * 2 - 1, (y + .5) / size * 2 - 1));
+    const i = (y * size + x) * 4;
+    pixels[i] = Math.round(255 - 40 * t); pixels[i + 1] = Math.round(255 - 16 * t); pixels[i + 2] = 255;
+    pixels[i + 3] = Math.round(255 * Math.exp(-4.3 * t) * (1 - THREE.MathUtils.smoothstep(t, .8, 1)));
+  }
+  levelTwoHaloTexture = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat);
+  levelTwoHaloTexture.minFilter = THREE.LinearFilter; levelTwoHaloTexture.magFilter = THREE.LinearFilter;
+  levelTwoHaloTexture.needsUpdate = true;
+  return levelTwoHaloTexture;
 }
 
 export function prepareLevelTwoSun(sun) {
@@ -46,14 +62,16 @@ export function prepareLevelTwoSun(sun) {
   if (halo) {
     halo.userData.baseScale = (784 * 9.6 / 6000) * LEVEL_TWO_SUN_OFFSET.length() / 3.2;
     halo.userData.opacityMultiplier = 0.65;
-    halo.material.color.setHex(0xffdfb1);
+    halo.material.map = makeLevelTwoHaloTexture();
+    halo.material.color.setHex(0xc3e6ff);
+    halo.material.needsUpdate = true;
   }
   const core = sun.children[1];
   const glow = sun.children[2];
   core.geometry.computeBoundingSphere();
   const diameter = core.geometry.boundingSphere.radius * 2 * LEVEL_TWO_SUN_CORE_SCALE;
   const disc = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: makeSunDiscTexture(), color: 0xffe6a1, transparent: true, blending: THREE.AdditiveBlending,
+    map: makeSunDiscTexture(), color: 0xe7f4ff, transparent: true, blending: THREE.AdditiveBlending,
     depthTest: false, depthWrite: false, fog: false, toneMapped: false
   }));
   disc.name = 'level-two-sun-disc';
@@ -62,7 +80,9 @@ export function prepareLevelTwoSun(sun) {
   sun.remove(core); sun.add(disc);
   core.geometry.dispose(); core.material.dispose();
   glow.scale.set(1250, 1250, 1);
-  glow.material.color.setHex(0xffd783);
+  glow.material.map = makeLevelTwoHaloTexture();
+  glow.material.color.setHex(0xb9dcff);
+  glow.material.needsUpdate = true;
   glow.material.opacity = 0.22;
 }
 
@@ -85,7 +105,7 @@ export function updateLevelTwoSunPosition(sun, camera) {
 }
 
 export function createDeathStarLight() {
-  const light = new THREE.DirectionalLight(0xffd8b0, 0.32);
+  const light = new THREE.DirectionalLight(0xd4e8ff, 0.224 * 1.15);
   light.position.copy(LEVEL_TWO_LIGHT_POSITION);
   light.target.position.set(0, -1800, -8500);
   light.visible = false;
@@ -94,7 +114,7 @@ export function createDeathStarLight() {
 }
 
 export function createLevelTwoFillLight() {
-  const light = new THREE.AmbientLight(0xc7d7e8, 0.4);
+  const light = new THREE.AmbientLight(0xc7d7e8, 0.2);
   light.visible = false;
   return light;
 }

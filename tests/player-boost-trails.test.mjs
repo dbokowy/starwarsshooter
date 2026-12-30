@@ -13,6 +13,8 @@ test('boost wakes use four distinct wingtips, follow motion and clear immediatel
   for (let i=0; i<5; i++) { root.position.z -= 5; trails.update(.05, true); }
   const geometry = trails.group.geometry, position = geometry.getAttribute('position');
   assert.ok(geometry.drawRange.count >= 8 && geometry.drawRange.count <= 40);
+  const colors = geometry.getAttribute('color');
+  for (let i=0; i<geometry.drawRange.count; i++) assert.ok(colors.getZ(i) > colors.getX(i) * 1.1, 'player and escort wingtip wakes are blue');
   const found = new Set();
   for (let i=0; i<geometry.drawRange.count; i++) found.add(`${position.getX(i)},${position.getY(i)}`);
   for (const tip of tips) assert.ok(found.has(`${tip.x},${tip.y}`), 'each wingtip has a wake');
@@ -23,7 +25,7 @@ test('boost wakes use four distinct wingtips, follow motion and clear immediatel
   trails.reset(); assert.equal(geometry.drawRange.count, 0);
 });
 
-test('the player emits wakes only in high-speed overboost, and clears them on death', async () => {
+test('the player emits shorter and fainter wakes at maximum cruise, full wakes in overboost, and clears them on death', async () => {
   const server = await createServer({configFile:false, server:{middlewareMode:true, hmr:false, watch:null}, appType:'custom'});
   const originalDocument = globalThis.document;
   try {
@@ -33,19 +35,46 @@ test('the player emits wakes only in high-speed overboost, and clears them on de
     const config={baseSpeed:4.6,boostMultiplier:26.0869565217,maxHealth:100,strafeSpeed:18,flameOffsets:tips,muzzleOffsets:tips};
     const scene=new THREE.Scene(), area={minZ:-5000,maxZ:5200,minX:-12000,maxX:12000,minY:-5200,maxY:5200};
     const player=new PlayerController({},scene,config,area,{}); player.model = new THREE.Object3D(); player.root.add(player.model);
-    const input={boost:true,overboost:false}; player.currentSpeed=145;
+    const input={boost:true,overboost:false}; player.currentSpeed=30;
     const lines=scene.getObjectByName('player-boost-wing-trails');
     assert.ok(lines);
     for(let i=0;i<5;i++)player.update(.05,input);
-    assert.equal(lines.geometry.drawRange.count,0,'regular boost has no wingtip wakes');
+    assert.equal(lines.geometry.drawRange.count,0,'wakes do not appear before reaching high cruise speed');
+    player.currentSpeed=110;
+    for(let i=0;i<5;i++)player.update(.05,input);
+    assert.ok(lines.geometry.drawRange.count>0 && lines.geometry.drawRange.count<=16, 'maximum cruise emits shorter wakes');
+    assert.ok(lines.material.opacity > 0 && lines.material.opacity < .38, 'maximum cruise wakes are fainter');
     input.overboost=true; player.currentSpeed=4.6; player.update(.05,input);
     assert.equal(lines.geometry.drawRange.count,0,'smug nie ma przy ma?ej pr?dko?ci');
     player.currentSpeed=140;
     for(let i=0;i<5;i++)player.update(.05,input);
     assert.ok(lines.geometry.drawRange.count>0,'overboost emits wakes');
+    assert.ok(lines.geometry.drawRange.count>16, 'overboost retains the full wake length');
+    assert.equal(lines.material.opacity,.38,'overboost retains full wake brightness');
     input.overboost=false; player.update(.05,input);
-    assert.equal(lines.geometry.drawRange.count,0,'releasing overboost removes wakes');
-    input.overboost=true; for(let i=0;i<5;i++)player.update(.05,input);
+    assert.ok(lines.geometry.drawRange.count>0 && lines.geometry.drawRange.count<=16, 'returning to cruise restores shorter wakes');
+    input.boost=false; player.update(.05,input);
+    assert.equal(lines.geometry.drawRange.count,0,'releasing acceleration removes wakes');
+    input.boost=true; input.overboost=true; for(let i=0;i<5;i++)player.update(.05,input);
     player.destroy(); assert.equal(lines.geometry.drawRange.count,0,'destroyed ship leaves no wakes');
   } finally { globalThis.document=originalDocument; await server.close(); }
+});
+
+test('presentation pauses translation and rotation without changing saved speed, then flight resumes', async () => {
+  const server = await createServer({configFile:false, server:{middlewareMode:true, hmr:false, watch:null}, appType:'custom'});
+  const originalDocument = globalThis.document;
+  try {
+    globalThis.document = {body:{classList:{add(){},remove(){}}},createElement:()=>({getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){}})})};
+    const {PlayerController} = await server.ssrLoadModule('/src/player.ts');
+    const scene = new THREE.Scene(), config = {baseSpeed:4.6,boostMultiplier:26,maxHealth:100,strafeSpeed:18,flameOffsets:[],muzzleOffsets:[]};
+    const p = new PlayerController({},scene,config,{minZ:-5000,maxZ:5000,minX:-5000,maxX:5000,minY:-5000,maxY:5000},{});
+    p.model=new THREE.Object3D();p.root.add(p.model);p.currentSpeed=90;
+    const pos=p.root.position.clone(),orientation=p.root.quaternion.clone();
+    for(let i=0;i<20;i++)p.pauseForPresentation(.05);
+    assert.ok(p.root.position.equals(pos) && p.root.quaternion.equals(orientation));
+    assert.equal(p.currentSpeed,90,'saved flight speed is preserved');
+    const input={yawLeft:true,yawRight:false,strafeLeft:false,strafeRight:true,pitchUp:false,pitchDown:false,up:false,down:false,boost:false,overboost:false,rollLeft:false,rollRight:false};
+    p.update(.1,input);
+    assert.ok(p.root.position.distanceTo(pos)>1, 'movement resumes afterwards');
+  } finally {globalThis.document=originalDocument;await server.close();}
 });

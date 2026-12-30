@@ -21,6 +21,8 @@ test('level two uses the first level halo animation at a comparable apparent siz
   secondSun.add(secondHalo, new THREE.Mesh(new THREE.SphereGeometry(1), new THREE.MeshBasicMaterial()), new THREE.Sprite(new THREE.SpriteMaterial()));
   secondSun.position.copy(scene.LEVEL_TWO_SUN_POSITION);
   scene.prepareLevelTwoSun(secondSun);
+  assert.equal(firstHalo.material.map, null, 'the first-level halo texture is unchanged');
+  assert.equal(firstHalo.material.color.getHex(), 0xffffff, 'the first-level halo color is unchanged');
   scene.updateSunHalo(firstSun, camera, 0);
   scene.updateSunHalo(secondSun, camera, 0);
   assert.equal(firstHalo.material.opacity, 0.5);
@@ -46,4 +48,19 @@ test('level-two sun core blends smoothly into the halo without a hard alpha edge
   assert.ok(levels[0]===255 && levels[1]>levels[2] && levels[2]>levels[3] && levels[3]>levels[4] && levels[4]>levels[5]);
   assert.equal(material.map.magFilter,THREE.LinearFilter);
   assert.ok(sample(.1) < sample(0) && sample(.25) < sample(.1) && sample(.4) < sample(.25), 'light falls off gradually from the center, with no solid disc');
+});
+
+test('level-two sun has a blue-white core and a cool, smoothly fading halo', () => {
+  const sun=new THREE.Group(), halo=new THREE.Sprite(new THREE.SpriteMaterial()); halo.name='sun-halo';
+  const glow=new THREE.Sprite(new THREE.SpriteMaterial());
+  sun.add(halo, new THREE.Mesh(new THREE.SphereGeometry(1),new THREE.MeshBasicMaterial()), glow);
+  scene.prepareLevelTwoSun(sun);
+  const disc=sun.getObjectByName('level-two-sun-disc');
+  for (const layer of [disc, halo, glow]) assert.ok(layer.material.color.b > layer.material.color.r, 'every sun layer is cool');
+  const image=halo.material.map.image;
+  assert.equal(glow.material.map,halo.material.map, 'level-two layers reuse one cool halo texture');
+  const sample=r=>{const x=Math.floor(image.width*(.5+r*.5)),y=Math.floor(image.height/2),i=(y*image.width+x)*4;return image.data.slice(i,i+4);};
+  assert.ok(sample(.4)[2]>sample(.4)[0], 'the halo texture is blue rather than warm');
+  assert.ok(sample(0)[3]>sample(.4)[3] && sample(.4)[3]>sample(.8)[3] && sample(.99)[3]<5, 'halo fades smoothly');
+  assert.ok(Math.abs(scene.LEVEL_TWO_LIGHT_INTENSITY-.42*1.15)<1e-10, 'sunlight is 15% brighter than before');
 });

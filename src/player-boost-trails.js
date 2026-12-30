@@ -1,7 +1,7 @@
 ﻿import * as THREE from 'three';
 
-// Four short world-space streaks share one draw call. They exist only while
-// the player's highest-speed boost is engaged and never bridge a reset.
+// Four short world-space streaks share one draw call and never bridge a reset.
+// The optional intensity also limits the history used for the shorter cruise wakes.
 export function createPlayerBoostTrails({ scene, root, wingtips }) {
   const capacity = 5, lifetime = .20, interval = .035;
   const positions = new Float32Array(wingtips.length * (capacity - 1) * 6);
@@ -18,8 +18,9 @@ export function createPlayerBoostTrails({ scene, root, wingtips }) {
   const timestamps = new Float64Array(capacity), tint = new THREE.Color(0x99d9ff);
   let head = 0, count = 0, clock = 0, elapsed = 0;
   function reset() { head = 0; count = 0; clock = 0; elapsed = 0; geometry.setDrawRange(0, 0); }
-  function update(delta, active) {
+  function update(delta, active, intensity = 1) {
     if (!active) { if (count) reset(); return; }
+    material.opacity = .38 * THREE.MathUtils.clamp(intensity, 0, 1);
     const dt = Math.min(Math.max(delta, 0), .1); clock += dt; elapsed += dt;
     if (!count || elapsed >= interval) {
       elapsed %= interval; head = (head + 1) % capacity;
@@ -28,7 +29,8 @@ export function createPlayerBoostTrails({ scene, root, wingtips }) {
       timestamps[head] = clock; count = Math.min(count + 1, capacity);
     }
     let vertices = 0;
-    for (let i = 0; i < wingtips.length; i++) for (let j = 0; j + 1 < count; j++) {
+    const visibleCount = Math.min(count, intensity < 1 ? 3 : capacity);
+    for (let i = 0; i < wingtips.length; i++) for (let j = 0; j + 1 < visibleCount; j++) {
       const newer = (head - j + capacity) % capacity, older = (head - j - 1 + capacity) % capacity;
       const a = Math.max(0, 1 - (clock - timestamps[newer]) / lifetime);
       const b = Math.max(0, 1 - (clock - timestamps[older]) / lifetime);

@@ -16,7 +16,9 @@ export type SpaceDust = {
 };
 
 export function setupLights(scene: THREE.Scene, enableShadows: boolean = true, sunDirection: THREE.Vector3 = new THREE.Vector3(0.4, 0.9, 0.3)): THREE.DirectionalLight {
-  scene.add(new THREE.HemisphereLight(0x406080, 0x080810, 0.9));
+  const hemisphere = new THREE.HemisphereLight(0x406080, 0x080810, 0.9);
+  hemisphere.name = 'environment-hemisphere-light';
+  scene.add(hemisphere);
 
   const dir = sunDirection.clone().normalize();
   const keyLight = new THREE.DirectionalLight(0xffffff, 2.32); // +40% vs previous
@@ -30,6 +32,7 @@ export function setupLights(scene: THREE.Scene, enableShadows: boolean = true, s
   scene.add(keyLight);
 
   const rimLight = new THREE.DirectionalLight(0x6fc2ff, 0.4);
+  rimLight.name = 'environment-rim-light';
   rimLight.position.set(-40, -10, -60);
   scene.add(rimLight);
   return keyLight;

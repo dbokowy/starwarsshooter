@@ -2,6 +2,303 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { createServer } from 'vite';
+import { readFileSync } from 'node:fs';
+import { updateEnemyVisuals } from '../src/enemy-visuals.js';
+
+test('destroyed active enemies request the brighter cloud flash', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron } = await server.ssrLoadModule('/src/enemy.ts');
+    let options;
+    const squad = new EnemySquadron({}, new THREE.Scene(), '', {}, false);
+    squad.explosions = { trigger: (_pos, _scale, _forward, opts) => { options = opts; } };
+    const root = new THREE.Object3D(); squad.scene.add(root);
+    squad.destroyEnemy({ root, boundingRadius: 10 });
+    assert.equal(options?.brightCloud, true);
+    assert.equal(root.parent, null);
+  } finally { await server.close(); }
+});
+
+test('active enemy guns aim within the forward 180 degrees but never shoot behind', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    for (const type of [EnemyType.Fighter, EnemyType.Patrol, EnemyType.Interceptor, EnemyType.AlphaWing, EnemyType.Shuttle]) {
+      for (const [direction, allowed] of [
+        [new THREE.Vector3(0,0,-1), true], [new THREE.Vector3(1,0,-.01), true],
+        [new THREE.Vector3(-1,0,0), true], [new THREE.Vector3(0,1,-.01), true],
+        [new THREE.Vector3(1,0,.01), false], [new THREE.Vector3(0,0,1), false]
+      ]) for (const continuingBurst of [false, true]) {
+        const squad = new EnemySquadron({}, new THREE.Scene(), '', {}, false), root = new THREE.Object3D();
+        root.position.set(80,30,-120); root.rotation.set(.3,.7,-.2);
+        const enemy = {root, type, archetype:squad.archetypes[type], approachProgress:1,
+          justArrived:false, arrivalGraceUntil:0, burstShotsLeft:continuingBurst?2:0, nextBurstShotAt:0, lastShot:0, fireDelay:0};
+        const desired = direction.clone().normalize().applyQuaternion(root.quaternion);
+        const target = root.position.clone().addScaledVector(desired,500);
+        squad.tryShoot(enemy, target, 10000);
+        assert.equal(squad.bullets.length > 0, allowed, `${type} angle ${direction.toArray()} burst ${continuingBurst}`);
+        if (allowed) for (const bullet of squad.bullets) {
+          const velocity = bullet.velocity.clone().normalize();
+          const forward = new THREE.Vector3(0,0,-1).applyQuaternion(root.quaternion);
+          assert.ok(velocity.dot(forward) >= -1e-12, 'the shot never travels backwards');
+          assert.ok(velocity.dot(desired) > .99999, 'the shot actually aims toward the target');
+          assert.ok(Math.abs(bullet.velocity.length()-enemy.archetype.bulletSpeed)<1e-8, 'projectile speed is preserved');
+        }
+      }
+    }
+  } finally { await server.close(); }
+});
+
+test('enemy burst stops shooting when its target moves behind the fighter', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const squad = new EnemySquadron({}, new THREE.Scene(), '', {}, false);
+    const root = new THREE.Object3D();
+    const enemy = {root, type: EnemyType.Fighter, archetype: squad.archetypes[EnemyType.Fighter], approachProgress: 1,
+      justArrived: false, arrivalGraceUntil: 0, burstShotsLeft: 2, nextBurstShotAt: 0, lastShot: 0, fireDelay: 0};
+    squad.tryShoot(enemy, new THREE.Vector3(0, 0, 100), 10000);
+    assert.equal(squad.bullets.length, 0, 'a continuing burst cannot shoot backwards');
+    squad.tryShoot(enemy, root.position.clone(), 10000);
+    assert.equal(squad.bullets.length, 0, 'an overlapping target does not create a zero-direction projectile');
+  } finally { await server.close(); }
+});
+
+test('the newly arrived Lambda supplies a close-up and pauses the wave during its presentation', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const squad = new EnemySquadron({}, new THREE.Scene(), '', {}, false);
+    const root = new THREE.Object3D(); root.position.set(40, 10, -300);
+    const shuttle = { type: EnemyType.Shuttle, root, approachProgress: 1, justArrived: true, focusLocked: false, idleUntil: 0, velocity: new THREE.Vector3(0,0,-10), boundingRadius: 20 };
+    squad.enemies.push(shuttle);
+    const focus = squad.triggerNewTypeFocus(1000, 4000, [EnemyType.Shuttle]);
+    assert.equal(focus.type, EnemyType.Shuttle);
+    assert.ok(focus.lookTarget.equals(root.position));
+    assert.ok(focus.cameraPos.distanceTo(root.position) > 70 && focus.cameraPos.distanceTo(root.position) < 90);
+    assert.equal(shuttle.idleUntil, 5000); assert.equal(shuttle.velocity.length(), 0);
+    assert.equal(squad.triggerNewTypeFocus(1100, 4000, [EnemyType.Shuttle]), null);
+  } finally { await server.close(); }
+});
+
+test('a queued Lambda close-up holds the formation until the complete presentation finishes', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const squad=new EnemySquadron({},new THREE.Scene(),'',{},false), root=new THREE.Object3D();
+    const shuttle={type:EnemyType.Shuttle,root,approachProgress:1,justArrived:true,focusLocked:false,idleUntil:0,velocity:new THREE.Vector3(),boundingRadius:20};
+    const escort={root:new THREE.Object3D(),idleUntil:0,velocity:new THREE.Vector3(),justArrived:true};
+    squad.enemies.push(shuttle,escort);
+    const focus=squad.triggerNewTypeFocus(1000,4000,[EnemyType.Shuttle],1700);
+    assert.ok(focus);
+    assert.equal(shuttle.idleUntil,6700);
+    assert.equal(escort.idleUntil,6700);
+  } finally { await server.close(); }
+});
+
+test('Lambda presentation frames the rendered model even when its geometry is offset from the root', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const squad = new EnemySquadron({}, new THREE.Scene(), '', {}, false);
+    const root = new THREE.Object3D(); root.position.set(40, 10, -300);
+    const model = new THREE.Group();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(20, 40, 12), new THREE.MeshBasicMaterial());
+    mesh.position.set(0, -12, 4); model.add(mesh); root.add(model);
+    const shuttle = { type: EnemyType.Shuttle, root, approachProgress: 1, justArrived: true, focusLocked: false, idleUntil: 0, velocity: new THREE.Vector3(), boundingRadius: 24 };
+    squad.enemies.push(shuttle);
+    const focus = squad.triggerNewTypeFocus(1000, 4000, [EnemyType.Shuttle]);
+    const center = new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
+    assert.ok(focus.lookTarget.distanceTo(center) < 0.001);
+    assert.ok(focus.cameraPos.distanceTo(center) >= 24 * 3.5);
+  } finally { await server.close(); }
+});
+
+test('Lambda presentation frames its current position after a fast approach', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const scene=new THREE.Scene(), squad=new EnemySquadron({},scene,'',{},false), root=new THREE.Object3D(), model=new THREE.Group();
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(20,40,12),new THREE.MeshBasicMaterial());
+    mesh.position.set(0,-12,4); model.add(mesh); root.add(model); scene.add(root);
+    root.position.set(20,50,-1500); scene.updateMatrixWorld(true);
+    root.position.set(120,70,-400);
+    const shuttle={type:EnemyType.Shuttle,root,approachProgress:1,justArrived:true,focusLocked:false,idleUntil:0,velocity:new THREE.Vector3(),boundingRadius:24};
+    squad.enemies.push(shuttle);
+    const focus=squad.triggerNewTypeFocus(1000,4000,[EnemyType.Shuttle]);
+    assert.ok(focus.lookTarget.distanceTo(new THREE.Vector3(120,58,-396))<.001, 'camera targets the current model position rather than the previous frame');
+  } finally { await server.close(); }
+});
+
+test('Lambda approaches and is presented upright even when flying almost directly toward the player', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    for (const target of [new THREE.Vector3(10,30,1500), new THREE.Vector3(-40,-80,1400), new THREE.Vector3(400,60,1300)]) {
+      const squad=new EnemySquadron({},new THREE.Scene(),'',{},false), root=new THREE.Object3D();
+      const model=new THREE.Group(); model.add(new THREE.Mesh(new THREE.BoxGeometry(10,20,10),new THREE.MeshBasicMaterial())); root.add(model);
+      const enemy={type:EnemyType.Shuttle,root,model,velocity:new THREE.Vector3(),approachProgress:1,
+        justArrived:true,focusLocked:false,idleUntil:0,boundingRadius:12};
+      squad.enemies.push(enemy);
+      for (let i=0;i<180;i++) squad.updateOrientation(enemy,target);
+      const up=new THREE.Vector3(0,1,0).applyQuaternion(root.quaternion);
+      const forward=new THREE.Vector3(0,0,-1).applyQuaternion(root.quaternion);
+      assert.ok(up.y>.95, 'the top wing stays above the lower wings');
+      assert.ok(forward.dot(target.clone().normalize())>.999, 'the nose still points toward the target');
+      const focus=squad.triggerNewTypeFocus(1000,4000,[EnemyType.Shuttle]);
+      assert.ok(focus && focus.cameraUp.y>.95, 'the presentation camera also keeps the shuttle upright');
+    }
+  } finally { await server.close(); }
+});
+
+test('the original Lambda model has one upper and two lower wings in the upright frame', () => {
+  const glb=readFileSync(new URL('../public/assets/imperial-lambda-class-shuttle.glb', import.meta.url));
+  const gltf=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)).toString('utf8')), locations={};
+  function walk(index,parent) {
+    const node=gltf.nodes[index], local=node.matrix?new THREE.Matrix4().fromArray(node.matrix):new THREE.Matrix4().compose(
+      new THREE.Vector3().fromArray(node.translation??[0,0,0]),new THREE.Quaternion().fromArray(node.rotation??[0,0,0,1]),new THREE.Vector3().fromArray(node.scale??[1,1,1]));
+    const world=parent.clone().multiply(local);
+    if(['Shutlle','upper_wing','lower_wing','lower_wing01'].includes(node.name)) locations[node.name]=new THREE.Vector3().setFromMatrixPosition(world);
+    for (const child of node.children??[]) walk(child,world);
+  }
+  for (const root of gltf.scenes[gltf.scene??0].nodes) walk(root,new THREE.Matrix4());
+  assert.ok(locations.upper_wing.y > locations.Shutlle.y);
+  assert.ok(locations.lower_wing.y < locations.Shutlle.y && locations.lower_wing01.y < locations.Shutlle.y);
+});
+
+test('active level-two enemies leave intermittent acceleration wakes that clear on reset', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const scene = new THREE.Scene(), squad = new EnemySquadron({}, scene, '', {}, false);
+    const model = new THREE.Group(); model.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1), new THREE.MeshBasicMaterial()));
+    squad.prefabs[EnemyType.Patrol] = { scene: model, size: new THREE.Vector3(12,12,12) };
+    squad.ensurePrefabs = async () => {}; squad.createHitFlash = () => new THREE.Sprite();
+    const player = { root: new THREE.Object3D() }, camera = new THREE.PerspectiveCamera(70, 1, .1, 10000);
+    await squad.reset(1, player, undefined, 0, false, EnemyType.Patrol, true);
+    squad.setActive(true);
+    squad.enemies[0].root.position.set(0,0,-200);
+    let speed = 80;
+    squad.updateMovement = e => { e.velocity.set(0,0,-speed); e.root.position.z -= speed * .05; };
+    squad.updateOrientation = () => {}; squad.updateHitFlash = () => {}; squad.tryShoot = () => {};
+    squad.updateBullets = () => {}; squad.handleEnemyHitsPlayer = () => {}; squad.handleEnemyHitsAllies = () => {}; squad.handlePlayerHitsEnemies = () => {};
+    const tick = i => squad.update(.05, player, camera, [], i*50, () => {}, () => {}, false, [], true);
+    tick(0); speed = 160; for (let i=1;i<5;i++) tick(i);
+    const wake = scene.getObjectByName('enemy-combat-trails');
+    assert.ok(wake && wake.geometry.drawRange.count > 0);
+    for (let i=5;i<40;i++) tick(i);
+    assert.equal(wake.geometry.drawRange.count, 0, 'steady flight does not leave a permanent ribbon');
+    await squad.reset(1, player, undefined, 0, false, EnemyType.Patrol, true);
+    assert.equal(wake.geometry.drawRange.count, 0);
+  } finally { await server.close(); }
+});
+
+test('the final level-two wave has a shuttle and eight escorts, including two shielded fighters', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const squad = new EnemySquadron({}, new THREE.Scene(), '', {}, false);
+    const model = new THREE.Group(); model.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()));
+    for (const type of [EnemyType.Patrol, EnemyType.AlphaWing, EnemyType.Shuttle, EnemyType.Interceptor]) squad.prefabs[type] = { scene: model, size: new THREE.Vector3(12, 12, 12) };
+    squad.ensurePrefabs = async () => {}; squad.createHitFlash = () => new THREE.Sprite();
+    const player = { root: new THREE.Object3D() };
+    await squad.reset(4, player, undefined, 2, false, EnemyType.Patrol, true,
+      { center: new THREE.Vector3(0, 0, -6000), radius: 4000 }, true);
+    const ships = squad.enemies;
+    assert.equal(ships.length, 9);
+    assert.equal(ships.filter(e => e.type === EnemyType.Shuttle).length, 1);
+    assert.equal(ships.filter(e => e.type === EnemyType.Patrol).length, 4);
+    assert.equal(ships.filter(e => e.type === EnemyType.Interceptor).length, 2);
+    assert.equal(ships.filter(e => e.type === EnemyType.AlphaWing && e.shield > 0).length, 2);
+    assert.equal(squad.archetypes[EnemyType.Shuttle].sizeTarget, squad.archetypes[EnemyType.Patrol].sizeTarget * 2);
+    assert.ok(ships.find(e => e.type === EnemyType.Shuttle).health > ships.find(e => e.type === EnemyType.Patrol).health);
+    const leader = ships.find(e => e.type === EnemyType.Shuttle);
+    assert.ok(new THREE.Vector3(0,1,0).applyQuaternion(leader.root.quaternion).y > .95, 'Lambda starts the approach upright');
+    updateEnemyVisuals(leader.model,leader.root,leader.velocity,leader.visualState,1/60);
+    assert.ok(new THREE.Vector3(0,1,0).applyQuaternion(leader.model.quaternion).y > .95, 'flight animation keeps the upper wing above the hull');
+    assert.ok(new THREE.Vector3(0,0,-1).applyQuaternion(leader.model.quaternion).z < -.95, 'Lambda nose points along its forward flight axis');
+    assert.equal(new Set(ships.map(e => e.formationOffset.toArray().join(','))).size, 9, 'all craft have their own formation slot');
+    squad.updateMovement(leader, 2, player.root.position, [], false, true);
+    for (const escort of ships.filter(e => e !== leader)) {
+      squad.updateMovement(escort, 2, player.root.position, [], false, true);
+      assert.ok(escort.root.position.distanceTo(leader.root.position) < 160, 'escorts stay near the shuttle during approach');
+    }
+  } finally { await server.close(); }
+});
+
+test('all level-two waves approach with visible spacing, including after the lead ship is lost', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const { levelTwoWave } = await import('../src/level-flow.js');
+    const scene = new THREE.Scene(), squad = new EnemySquadron({}, scene, '', {}, false);
+    const model = new THREE.Group(); model.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial()));
+    for (const type of [EnemyType.Patrol, EnemyType.AlphaWing, EnemyType.Shuttle, EnemyType.Interceptor]) squad.prefabs[type] = { scene: model, size: new THREE.Vector3(12, 12, 12) };
+    squad.ensurePrefabs = async () => {}; squad.createHitFlash = () => new THREE.Sprite();
+    const player = { root: new THREE.Object3D() }, station = { center: new THREE.Vector3(0, -1800, -8500), radius: 4000 };
+    for (const playerPosition of [new THREE.Vector3(0, -600, -2833), new THREE.Vector3(2400, 800, -3100)]) {
+      player.root.position.copy(playerPosition);
+      const direction = playerPosition.clone().sub(station.center).normalize();
+      for (let wave = 1; wave <= 4; wave++) {
+        const encounter = levelTwoWave(wave);
+        await squad.reset(encounter.fighters, player, undefined, encounter.interceptors, encounter.includeAlpha, EnemyType.Patrol, true, station, encounter.includeShuttle ?? false);
+        const verifySpacing = () => {
+          for (let i = 0; i < squad.enemies.length; i++) for (let j = i + 1; j < squad.enemies.length; j++) {
+            const separation = squad.enemies[i].root.position.clone().sub(squad.enemies[j].root.position);
+            separation.addScaledVector(direction, -separation.dot(direction));
+            assert.ok(separation.length() >= 35, `wave ${wave} maintains separation in the viewing plane`);
+          }
+        };
+        verifySpacing();
+        const stepDuration = squad.enemies[0].approachDuration * .95 / 24;
+        for (let step = 0; step < 24; step++) {
+          if (step === 10 && wave === 4) { scene.remove(squad.enemies[0].root); squad.enemies.shift(); }
+          for (let i = squad.enemies.length - 1; i >= 0; i--) squad.updateMovement(squad.enemies[i], stepDuration, player.root.position, [], false, true);
+          verifySpacing();
+        }
+      }
+    }
+  } finally { await server.close(); }
+});
+
+test('level-two waves emerge visibly from the Death Star surface and reach the player', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const scene = new THREE.Scene(), squad = new EnemySquadron({}, scene, '', {}, false);
+    const originalMaterial = new THREE.MeshBasicMaterial({ fog: true });
+    const model = new THREE.Group(); model.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), originalMaterial));
+    squad.prefabs[EnemyType.Patrol] = { scene: model, size: new THREE.Vector3(12, 12, 12) };
+    squad.ensurePrefabs = async () => {};
+    squad.createHitFlash = () => new THREE.Sprite();
+    const player = { root: new THREE.Object3D() };
+    const station = { center: new THREE.Vector3(0, -1800, -8500), radius: 4000 };
+    for (const pos of [new THREE.Vector3(0, -600, -2833), new THREE.Vector3(2000, 100, -3200)]) {
+      player.root.position.copy(pos);
+      player.root.quaternion.setFromEuler(new THREE.Euler(0, Math.PI, 0));
+      assert.equal(await squad.reset(3, player, undefined, 0, false, EnemyType.Patrol, true, station), true);
+      const enemy = squad.enemies[0], start = enemy.root.position.clone();
+      assert.ok(Math.abs(start.distanceTo(station.center) - station.radius) < 150, 'starts just outside the station surface');
+      assert.ok(start.distanceTo(player.root.position) > 500, 'starts far from the player');
+      const surfaceDirection = start.clone().sub(station.center).normalize();
+      assert.ok(surfaceDirection.dot(player.root.position.clone().sub(station.center).normalize()) > .999, 'uses the player-facing surface even after turning');
+      assert.equal(enemy.model.children[0].material.fog, false, 'distant fighters remain visible through scene fog');
+      assert.equal(originalMaterial.fog, true, 'the shared first-level prefab is unchanged');
+      const formerDuration = THREE.MathUtils.clamp(start.clone().sub(enemy.approachOffset).distanceTo(player.root.position) / 350, 5, 9);
+      assert.ok(Math.abs(enemy.approachDuration - formerDuration / 4) < 1e-8, 'level-two approach is twice as fast as before');
+      assert.equal(squad.getWaveApproachDuration(), enemy.approachDuration, 'camera timing follows the actual wave duration');
+      squad.updateMovement(enemy, enemy.approachDuration / 2, player.root.position, [], false, true);
+      assert.ok(Math.abs(enemy.approachProgress - .5) < 1e-8, 'half the new duration reaches half the approach');
+      assert.ok(enemy.root.position.distanceTo(player.root.position) < start.distanceTo(player.root.position), 'flies towards the player');
+      squad.updateMovement(enemy, enemy.approachDuration / 2, player.root.position, [], false, true);
+      assert.equal(enemy.approachProgress, 1, 'the wave reaches combat in bounded time');
+      assert.ok(enemy.root.position.distanceTo(player.root.position) < 250);
+    }
+    assert.equal(await squad.reset(1, player, undefined, 0, false, EnemyType.Patrol), true);
+    assert.equal(squad.enemies[0].approachDuration, 3, 'level-one approach timing is unchanged');
+    assert.equal(squad.getWaveApproachDuration(), 3, 'the duration also reflects the first level');
+  } finally { await server.close(); }
+});
 
 test('enemy projectiles report actual damage when hitting an escort', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
@@ -104,4 +401,24 @@ test('ally hits damage real active enemies, including shields, and advance victo
   } finally {
     await server.close();
   }
+});
+
+test('active fighters start shared smoke only below half hull health and clear it on loss or reset', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const scene=new THREE.Scene(), squad=new EnemySquadron({}, scene, '', {trigger() {}}, false), root=new THREE.Group();
+    const enemy={root,type:EnemyType.Patrol,health:4,shield:1,archetype:{health:4},boundingRadius:7,hitFlashTimer:0};
+    scene.add(root);squad.enemies.push(enemy);squad.updateHealthFill=()=>{};squad.updateShieldFill=()=>{};squad.setActive(true);
+    squad.damageEnemy(0,()=>{});assert.equal(enemy.health,4);assert.equal(squad.damageSmoke,undefined,'shield damage does not create smoke');
+    squad.damageEnemy(0,()=>{});squad.damageEnemy(0,()=>{});
+    assert.equal(enemy.health,2);assert.equal(squad.damageSmoke,undefined,'half hull health is not above 50% damage');
+    squad.damageEnemy(0,()=>{});assert.ok(squad.damageSmoke,'smoke is allocated lazily for damaged fighters');
+    for(let i=0;i<8;i++){root.position.z-=2;squad.damageSmoke.update(squad.enemies,.1)}
+    assert.equal(squad.damageSmoke.points.visible,true);
+    squad.damageEnemy(0,()=>{});assert.equal(squad.damageSmoke.points.visible,false,'destroyed fighter clears its particles');
+    enemy.health=1;for(let i=0;i<8;i++)squad.damageSmoke.update([enemy],.1);assert.equal(squad.damageSmoke.points.visible,true);
+    squad.setActive(false);assert.equal(squad.damageSmoke.points.visible,false);
+    squad.init=async()=>true;await squad.reset(0,{root:new THREE.Group()});assert.equal(squad.damageSmoke.points.geometry.drawRange.count,0);
+  } finally { await server.close(); }
 });

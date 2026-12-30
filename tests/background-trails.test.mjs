@@ -7,7 +7,7 @@ import { createFighterTrails } from '../src/fighter-trails.js';
 
 const model = () => new THREE.Mesh(new THREE.BoxGeometry(2, 1, 3), new THREE.MeshStandardMaterial());
 
-test('both background squadrons leave short, bounded trails with distinct faction colors', () => {
+test('both background squadrons leave short, bounded blue trails', () => {
   const player = new THREE.Object3D();
   const battles = [createAmbientSquadrons({ player }), createBackgroundBattle({ player, xwing: model(), tie: model(), frigate: model() })];
   for (const battle of battles) {
@@ -16,21 +16,35 @@ test('both background squadrons leave short, bounded trails with distinct factio
     assert.equal(trail.material.depthWrite, false);
     assert.equal(trail.geometry.drawRange.count, 0, 'no path before movement');
     const geometry = trail.geometry, colors = geometry.getAttribute('color');
-    let red = false, blue = false, visibleFrames = 0;
+    let blue = false, visibleFrames = 0;
     for (let frame = 1; frame <= 200; frame++) {
       battle.update(frame * .05, .05);
       const count = geometry.drawRange.count;
       assert.ok(count <= battle.fighters.length * 16);
       if (count) visibleFrames++;
       for (let i = 0; i < count; i++) {
-        red ||= colors.getX(i) > colors.getZ(i) * 1.1;
         blue ||= colors.getZ(i) > colors.getX(i) * 1.1;
+        assert.ok(colors.getZ(i) > colors.getX(i) * 1.1, 'every visible wake is blue');
       }
     }
     assert.ok(visibleFrames > 0 && visibleFrames < 200, 'wakes appear intermittently');
-    assert.ok(red && blue, 'both factions have their own trail color');
+    assert.ok(blue, 'visible wakes are blue');
+    const exhaust = battle.group.getObjectByName('ambient-engine-exhaust');
+    if (exhaust) assert.ok(exhaust.material.color.b > exhaust.material.color.r * 1.1, 'ambient engine streaks are blue too');
     battle.reset();
     assert.equal(geometry.drawRange.count, 0, 'reset removes stale paths');
+  }
+});
+
+test('rebel and imperial maneuver wakes use the same blue hue', () => {
+  for (const side of ['rebel', 'empire']) {
+    const group = new THREE.Group(), fighter = { position: new THREE.Vector3(), velocity: new THREE.Vector3(0, 0, -100), side, alive: true };
+    const trails = createFighterTrails({ fighters: [fighter], group });
+    trails.update(0); fighter.velocity.z = -150;
+    for (let i = 0; i < 3; i++) { fighter.position.z -= 15; trails.update(.1); }
+    const geometry = trails.group.geometry, colors = geometry.getAttribute('color');
+    assert.ok(geometry.drawRange.count > 0);
+    for (let i = 0; i < geometry.drawRange.count; i++) assert.ok(colors.getZ(i) > colors.getX(i) * 1.1, `${side} wake is blue`);
   }
 });
 
@@ -62,4 +76,20 @@ test('acceleration also triggers a short wake', () => {
   trails.update(0); fighter.velocity.z = -150;
   for (let i = 0; i < 3; i++) { fighter.position.z -= 15; trails.update(.1); }
   assert.ok(group.getObjectByName('fighter-flight-trails').geometry.drawRange.count > 0);
+});
+
+test('distant decorative fighters emit no detached wakes and resume cleanly when nearby', () => {
+  const group = new THREE.Group(), camera = new THREE.PerspectiveCamera(70, 1, .1, 10000);
+  camera.lookAt(0, 0, -1); camera.updateMatrixWorld(true);
+  const fighter = { position: new THREE.Vector3(0, 0, -4000), velocity: new THREE.Vector3(0, 0, -100), side: 'rebel', alive: true };
+  const trails = createFighterTrails({ fighters: [fighter], group, camera, maxDistance: 2500 });
+  trails.update(0); fighter.velocity.z = -150;
+  for (let i=0; i<3; i++) { fighter.position.z -= 15; trails.update(.1); }
+  const geometry = group.getObjectByName('fighter-flight-trails').geometry;
+  assert.equal(geometry.drawRange.count, 0);
+  fighter.position.set(0, 0, -500); trails.update(.1);
+  assert.equal(geometry.drawRange.count, 0);
+  fighter.velocity.set(150,0,0);
+  for (let i=0; i<3; i++) { fighter.position.x += 15; trails.update(.1); }
+  assert.ok(geometry.drawRange.count > 0);
 });

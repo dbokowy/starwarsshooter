@@ -1,5 +1,17 @@
 ﻿import * as THREE from 'three';
 
+// Adjust only the presentation of this model after tone mapping and color
+// conversion. Equal channel scaling preserves its hue and source textures.
+function increaseStationContrast(material) {
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
+      float deathStarLuminance = clamp(dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+      float deathStarContrast = deathStarLuminance * deathStarLuminance * (3.0 - 2.0 * deathStarLuminance);
+      float deathStarAdjusted = mix(deathStarLuminance, deathStarContrast, 0.6);
+      gl_FragColor.rgb *= deathStarAdjusted / max(deathStarLuminance, 0.0001);`);
+  };
+}
+
 // The FBX contains no texture references. Bind the supplied, unchanged maps.
 export function bindOriginalMaterials(root, textures) {
   const hull = new THREE.MeshStandardMaterial({
@@ -12,6 +24,8 @@ export function bindOriginalMaterials(root, textures) {
     name: '2', color: 0xffffff, map: textures.dishColor, normalMap: textures.dishNormal || null,
     roughnessMap: textures.dishRoughness || null, roughness: 0.62, metalness: 0.24, fog: false
   });
+  increaseStationContrast(hull);
+  increaseStationContrast(dish);
   root.traverse(node => {
     if (!node.isMesh) return;
     const bind = material => material.name === '1' ? hull : material.name === '2' ? dish : material;

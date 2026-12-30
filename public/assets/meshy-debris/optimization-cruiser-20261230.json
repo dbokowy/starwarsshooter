@@ -1,0 +1,17 @@
+{
+  "source": "Meshy_AI_CruiserFieryEmbersRetexture_20261230_texture.glb",
+  "sourceBytes": 92971352,
+  "sourceSha256": "8a97f319e3c1f5124ec1f510f76e9a139dcf1bf767b53cb258ef8bed0b73f99b",
+  "output": "cruiser-fiery-embers.glb",
+  "outputBytes": 2288152,
+  "originalVertices": 1099576,
+  "originalTriangles": 1922082,
+  "vertices": 12087,
+  "triangles": 11500,
+  "textureMaxSizes": [
+    1024,
+    512,
+    1024
+  ],
+  "grid": 42
+}

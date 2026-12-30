@@ -2,7 +2,8 @@
 
 // A single pooled draw per squadron. A short-lived wake is emitted only during
 // a sharp turn, a roll, or acceleration; old points fade in world space.
-export function createFighterTrails({ fighters, group, camera = null }) {
+export const DECORATIVE_RENDER_DISTANCE = 2500;
+export function createFighterTrails({ fighters, group, camera = null, maxDistance = Infinity }) {
   const capacity = 8, interval = .06, lifetime = .48, burst = .28, cooldown = 1.35;
   const positions = new Float32Array(fighters.length * capacity * 6);
   const colors = new Float32Array(positions.length);
@@ -17,19 +18,20 @@ export function createFighterTrails({ fighters, group, camera = null }) {
   const histories = fighters.map(() => ({ points: Array.from({ length: capacity }, () => new THREE.Vector3()),
     times: new Float32Array(capacity), head: 0, count: 0, elapsed: 0, clock: 0, burst: 0, cooldown: 0,
     velocity: new THREE.Vector3(), rotation: new THREE.Quaternion(), initialized: false }));
-  const warm = new THREE.Color(0xff8673), cool = new THREE.Color(0x75baff);
+  const trailColor = new THREE.Color(0x75baff);
   const anchor = new THREE.Vector3(), previous = new THREE.Vector3();
-  const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), sphere = new THREE.Sphere(new THREE.Vector3(), 450);
+  const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), sphere = new THREE.Sphere(new THREE.Vector3(), 450), cameraPosition = new THREE.Vector3();
   function clearHistory(h) { h.head = 0; h.count = 0; h.elapsed = 0; h.clock = 0; h.burst = 0; h.cooldown = 0; h.initialized = false; }
   function reset() { histories.forEach(clearHistory); geometry.setDrawRange(0, 0); }
   function clear(fighter) { const i = fighters.indexOf(fighter); if (i >= 0) clearHistory(histories[i]); }
   function update(delta) {
     const dt = Math.min(Math.max(delta, 0), .1);
-    if (camera) { camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
+    if (camera) { camera.updateMatrixWorld(); camera.getWorldPosition(cameraPosition); frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
     let vertices = 0;
     for (let i = 0; i < fighters.length; i++) {
       const fighter = fighters[i], h = histories[i];
       if (!fighter.alive) { clearHistory(h); continue; }
+      if (camera && fighter.position.distanceToSquared(cameraPosition) > maxDistance * maxDistance) { clearHistory(h); continue; }
       h.clock += dt; h.cooldown = Math.max(0, h.cooldown - dt);
       if (h.initialized && dt > 0) {
         const speed = fighter.velocity.length(), oldSpeed = h.velocity.length();
@@ -54,7 +56,7 @@ export function createFighterTrails({ fighters, group, camera = null }) {
       }
       sphere.center.copy(anchor);
       if (camera && !frustum.intersectsSphere(sphere)) continue;
-      const color = fighter.side === 'empire' ? cool : warm;
+      const color = trailColor;
       for (let j = 0; j + 1 < h.count; j++) {
         const newer = (h.head - j + capacity) % capacity, older = (h.head - j - 1 + capacity) % capacity;
         const a = Math.max(0, 1 - (h.clock - h.times[newer]) / lifetime);
@@ -71,5 +73,5 @@ export function createFighterTrails({ fighters, group, camera = null }) {
     }
     geometry.setDrawRange(0, vertices); positionAttribute.needsUpdate = true; colorAttribute.needsUpdate = true;
   }
-  return { update, reset, clear };
+  return { group: lines, update, reset, clear };
 }

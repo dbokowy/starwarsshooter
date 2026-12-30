@@ -6,6 +6,9 @@ import { PlayerController } from './player.js';
 import { ExplosionManager } from './explosions.js';
 import { getApproachOrigin } from './enemy-approach.js';
 import { createEnemyVisualState, updateEnemyVisuals } from './enemy-visuals.js';
+import { createFighterTrails } from './fighter-trails.js';
+import { createElectricDamage } from './electric-damage.js';
+import { createEnemyDamageSmoke } from './enemy-damage-smoke.js';
 
 type EnemyShip = {
   type: EnemyType;
@@ -20,10 +23,14 @@ type EnemyShip = {
   wanderSpeed: number;
   formationOffset: THREE.Vector3;
   approachProgress: number;
+  approachDuration: number;
   approachStart: THREE.Vector3;
   approachTarget: THREE.Vector3;
+  approachOffset?: THREE.Vector3;
+  approachFocusOffset?: THREE.Vector3;
   arrivalGraceUntil: number;
   health: number;
+  electricDamage?: ReturnType<typeof createElectricDamage>;
   shield: number;
   shieldMax: number;
   lastShot: number;
@@ -55,11 +62,14 @@ type LoadedModel = {
   size: THREE.Vector3;
 };
 
+type StationApproach = { center: THREE.Vector3; radius: number };
+
 export enum EnemyType {
   Fighter = 'fighter',
   Patrol = 'patrol',
   Interceptor = 'interceptor',
-  AlphaWing = 'alpha-wing'
+  AlphaWing = 'alpha-wing',
+  Shuttle = 'shuttle'
 }
 
 type EnemyArchetype = {
@@ -79,9 +89,22 @@ type EnemyArchetype = {
   sizeTarget: number;
 };
 
+// Keep the shuttle's dorsal wing above the hull even when its nose points +Z.
+function uprightShuttleOrientation(direction: THREE.Vector3): THREE.Quaternion {
+  const rotation = new THREE.Matrix4().lookAt(new THREE.Vector3(), direction, new THREE.Vector3(0, 1, 0));
+  return new THREE.Quaternion().setFromRotationMatrix(rotation);
+}
+
 export class EnemySquadron {
   private readonly enemies: EnemyShip[] = [];
+  private readonly clearSkyMaterials = new Map<THREE.Material, THREE.Material>();
   private readonly bullets: Bullet[] = [];
+  private readonly combatTrailSlots = Array.from({ length: 16 }, () => ({
+    alive: false, side: 'empire', root: new THREE.Object3D(), position: new THREE.Vector3(),
+    velocity: new THREE.Vector3(), owner: null as EnemyShip | null
+  }));
+  private combatTrails?: ReturnType<typeof createFighterTrails>;
+  private damageSmoke?: ReturnType<typeof createEnemyDamageSmoke>;
   private prefabs: Partial<Record<EnemyType, LoadedModel>> = {};
   private readonly archetypes: Record<EnemyType, EnemyArchetype> = {
     [EnemyType.Fighter]: {
@@ -127,6 +150,13 @@ export class EnemySquadron {
       wanderSpeedRange: [0.9, 1.6],
       collisionFailChance: 0.04,
       sizeTarget: 12
+    },
+    [EnemyType.Shuttle]: {
+      modelPath: 'imperial-lambda-class-shuttle.glb',
+      muzzleOffsets: [new THREE.Vector3(2.8, 0, -4), new THREE.Vector3(-2.8, 0, -4)],
+      bulletSpeed: 260, bulletLife: 4, fireDelayRange: [800, 1250], damageMultiplier: 1.5,
+      health: 18, speedTarget: 115, maxSpeed: 165, maxAccel: 85, aimSpread: 0.3,
+      wanderSpeedRange: [0.4, 0.8], collisionFailChance: 0.03, sizeTarget: 24
     },
     [EnemyType.AlphaWing]: {
       modelPath: 'tie_advanced_x1_vaders_tie_-_star_wars/scene.gltf',
@@ -203,21 +233,40 @@ export class EnemySquadron {
     includeAlpha: boolean = false,
     fighterType: EnemyType.Fighter | EnemyType.Patrol = EnemyType.Fighter,
     approachFromFront: boolean = false,
+    stationApproach?: StationApproach,
+    includeShuttle = false,
     resetVersion: number = this.resetVersion
   ): Promise<boolean> {
-    const spawnTypes = this.buildSpawnList(count, interceptors, includeAlpha, fighterType);
+    const spawnTypes = this.buildSpawnList(count, interceptors, includeAlpha, fighterType, includeShuttle);
     await this.ensurePrefabs(spawnTypes);
     if (resetVersion !== this.resetVersion) return false;
     this.waveFireHoldUntil = performance.now() + 5000; // 5s grace after wave begins
     const total = spawnTypes.length;
 
     const spawnDistance = this.archetypes[EnemyType.Fighter].speedTarget * this.approachDuration; // distance to cover in approach window
-    const origin = formationOrigin
+    const origin = stationApproach
+      ? (() => {
+          const dir = this.tmpVecA.copy(player.root.position).sub(stationApproach.center);
+          if (dir.lengthSq() < 0.0001) dir.set(0, 0, 1);
+          return this.tmpVecB.copy(stationApproach.center).add(dir.normalize().multiplyScalar(stationApproach.radius + 80));
+        })()
+      : formationOrigin
       ? (() => {
           const dir = this.tmpVecA.copy(player.root.position).sub(formationOrigin).normalize();
           return this.tmpVecB.copy(formationOrigin).add(dir.multiplyScalar(80)); // spawn just ahead of destroyer toward player
         })()
       : getApproachOrigin(player.root.position, player.root.quaternion, spawnDistance, approachFromFront);
+    // Keep level-two formations separated across the viewing plane throughout the approach.
+    const approachDirection = new THREE.Vector3().subVectors(player.root.position, origin);
+    if (approachDirection.lengthSq() < 0.0001) approachDirection.set(0, 0, 1);
+    approachDirection.normalize();
+    const approachRotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), approachDirection);
+    const approachFocusOffset = approachDirection.clone().multiplyScalar(-120);
+    const waveApproachDuration = THREE.MathUtils.clamp(origin.distanceTo(player.root.position) / 350, 5, 9) / 4;
+    const spreadOffsets = [
+      [0, 0], [44, 36], [-44, 36], [88, 0], [-88, 0],
+      [44, -42], [-44, -42], [88, -80], [-88, -80]
+    ];
     const formationOffsets =
       includeAlpha && count === 0 && interceptors >= 2
         ? [
@@ -233,7 +282,8 @@ export class EnemySquadron {
             new THREE.Vector3(-22, 0, -22),
             new THREE.Vector3(34, 3, -34),
             new THREE.Vector3(-34, 3, -34),
-            new THREE.Vector3(0, -5, -42)
+            new THREE.Vector3(0, -5, -42),
+            new THREE.Vector3(0, -8, -56)
           ];
 
     for (let i = 0; i < total; i += 1) {
@@ -244,7 +294,25 @@ export class EnemySquadron {
 
       const root = new THREE.Object3D();
       const model = clone(prefab.scene);
-      model.rotateY(Math.PI); // face forward along -Z like fighters
+      if (stationApproach) {
+        model.traverse(node => {
+          const mesh = node as THREE.Mesh;
+          if (!mesh.isMesh || !mesh.material) return;
+          const withoutFog = (material: THREE.Material): THREE.Material => {
+            let copy = this.clearSkyMaterials.get(material);
+            if (!copy) {
+              copy = material.clone();
+              (copy as THREE.Material & { fog: boolean }).fog = false;
+              this.clearSkyMaterials.set(material, copy);
+            }
+            return copy;
+          };
+          mesh.material = Array.isArray(mesh.material) ? mesh.material.map(withoutFog) : withoutFog(mesh.material);
+        });
+      }
+      // Lambda's source already faces -Z; rotating it like a TIE reverses it
+      // and its bank animation then turns the model upside down.
+      if (type !== EnemyType.Shuttle) model.rotateY(Math.PI);
       root.add(model);
       root.userData.enemyType = type;
       const hitFlash = this.createHitFlash();
@@ -253,6 +321,10 @@ export class EnemySquadron {
       const angle = (i / Math.max(1, total)) * Math.PI * 2;
       const radius = 130 + Math.random() * 50;
       const formationOffset = formationOffsets[i % formationOffsets.length].clone();
+      const spread = spreadOffsets[i % spreadOffsets.length];
+      const approachOffset = stationApproach
+        ? new THREE.Vector3(spread[0], spread[1], 0).applyQuaternion(approachRotation)
+        : formationOffset;
 
       const targetPos = player.root.position
         .clone()
@@ -262,13 +334,15 @@ export class EnemySquadron {
             .multiplyScalar(radius)
         )
         .add(formationOffset);
+      if (stationApproach) targetPos.copy(player.root.position).add(approachFocusOffset).add(approachOffset);
 
-      const startPos = origin.clone().add(formationOffset);
+      const startPos = origin.clone().add(approachOffset);
       root.position.copy(startPos);
+      if (type === EnemyType.Shuttle) root.quaternion.copy(uprightShuttleOrientation(approachDirection));
 
       const healthBar = this.createHealthBar(baseRadius);
       root.add(healthBar.group);
-      const shieldMax = type === EnemyType.AlphaWing ? archetype.health : 0;
+      const shieldMax = type === EnemyType.AlphaWing || type === EnemyType.Shuttle ? archetype.health : 0;
       const shieldBar = shieldMax > 0 ? this.createShieldBar(baseRadius) : undefined;
       if (shieldBar) root.add(shieldBar.group);
 
@@ -286,8 +360,11 @@ export class EnemySquadron {
         wanderSpeed: THREE.MathUtils.randFloat(archetype.wanderSpeedRange[0], archetype.wanderSpeedRange[1]),
         formationOffset,
         approachProgress: 0,
+        approachDuration: stationApproach ? waveApproachDuration : this.approachDuration,
         approachStart: startPos,
         approachTarget: targetPos,
+        approachOffset: stationApproach ? approachOffset : undefined,
+        approachFocusOffset: stationApproach ? approachFocusOffset : undefined,
         arrivalGraceUntil: 0,
         arrivalSoundPlayed: false,
         arrivalSoundDelayMs: i * this.arrivalSoundStaggerMs + Math.random() * 300,
@@ -323,11 +400,17 @@ export class EnemySquadron {
     interceptors: number = 0,
     includeAlpha: boolean = false,
     fighterType: EnemyType.Fighter | EnemyType.Patrol = EnemyType.Fighter,
-    approachFromFront: boolean = false
+    approachFromFront: boolean = false,
+    stationApproach?: StationApproach,
+    includeShuttle = false
   ): Promise<boolean> {
     const resetVersion = ++this.resetVersion;
+    this.combatTrails?.reset();
+    this.damageSmoke?.clear();
+    this.combatTrailSlots.forEach(slot => { slot.owner = null; slot.alive = false; });
     // remove existing enemies
     this.enemies.forEach(e => {
+      e.electricDamage?.dispose();
       this.scene.remove(e.root);
     });
     this.enemies.length = 0;
@@ -337,7 +420,7 @@ export class EnemySquadron {
     }
     this.bullets.length = 0;
     this.active = false;
-    return this.init(count, player, formationOrigin, interceptors, includeAlpha, fighterType, approachFromFront, resetVersion);
+    return this.init(count, player, formationOrigin, interceptors, includeAlpha, fighterType, approachFromFront, stationApproach, includeShuttle, resetVersion);
   }
 
   private playArrivalSound(enemy: EnemyShip): void {
@@ -407,6 +490,20 @@ export class EnemySquadron {
     this.handleEnemyHitsPlayer(player, onPlayerHit);
     this.handleEnemyHitsAllies(escorts, onAllyHit, delta);
     this.handlePlayerHitsEnemies(player, onEnemyDestroyed);
+    this.damageSmoke?.update(this.enemies, delta);
+    if (closeCombat) {
+      if (!this.combatTrails) {
+        this.combatTrails = createFighterTrails({ fighters: this.combatTrailSlots, group: this.scene, camera, maxDistance: 2500 });
+        this.combatTrails.group.name = 'enemy-combat-trails';
+      }
+      this.combatTrailSlots.forEach((slot, index) => {
+        const enemy = this.enemies[index] ?? null;
+        if (slot.owner !== enemy) this.combatTrails?.clear(slot);
+        slot.owner = enemy; slot.alive = !!enemy;
+        if (enemy) { slot.root = enemy.root; slot.position = enemy.root.position; slot.velocity = enemy.velocity; }
+      });
+      this.combatTrails.update(delta);
+    } else this.combatTrails?.reset();
   }
 
   private updateMovement(enemy: EnemyShip, delta: number, playerPos: THREE.Vector3, obstacles: Obstacle[], chasingEscort = false, closeCombat = false): void {
@@ -429,9 +526,14 @@ export class EnemySquadron {
 
     // Approach phase from origin to baseTarget over approachDuration
     if (enemy.approachProgress < 1) {
-      enemy.approachTarget.copy(baseTarget);
+      if (enemy.approachOffset && enemy.approachFocusOffset) {
+        enemy.approachTarget.copy(playerPos).add(enemy.approachFocusOffset).add(enemy.approachOffset);
+      } else {
+        enemy.approachTarget.copy(baseTarget);
+      }
       const prevProgress = enemy.approachProgress;
-      enemy.approachProgress = Math.min(1, enemy.approachProgress + delta / this.approachDuration);
+      const duration = enemy.approachDuration ?? this.approachDuration;
+      enemy.approachProgress = Math.min(1, enemy.approachProgress + delta / duration);
       if (prevProgress < 1 && enemy.approachProgress >= 1) {
         enemy.justArrived = true;
         enemy.arrivalTimestamp = performance.now();
@@ -439,7 +541,7 @@ export class EnemySquadron {
       const eased = THREE.MathUtils.smootherstep(enemy.approachProgress, 0, 1);
       enemy.root.position.lerpVectors(enemy.approachStart, enemy.approachTarget, eased);
       enemy.velocity.set(0, 0, 0);
-      const soundThreshold = Math.max(0, 1 - this.arrivalSoundLeadMs / (this.approachDuration * 1000));
+      const soundThreshold = Math.max(0, 1 - this.arrivalSoundLeadMs / (duration * 1000));
       if (enemy.approachProgress >= soundThreshold) {
         this.playArrivalSound(enemy);
       }
@@ -491,20 +593,24 @@ export class EnemySquadron {
   private updateOrientation(enemy: EnemyShip, playerPos: THREE.Vector3): void {
     const forward = enemy.velocity.lengthSq() > 1e-4 ? enemy.velocity.clone().normalize() : playerPos.clone().sub(enemy.root.position).normalize();
     const lookDir = forward.clone().multiplyScalar(0.7).add(playerPos.clone().sub(enemy.root.position).normalize().multiplyScalar(0.3)).normalize();
-    const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), lookDir);
+    if (lookDir.lengthSq() < 1e-8) return;
+    const targetQuat = enemy.type === EnemyType.Shuttle
+      ? uprightShuttleOrientation(lookDir)
+      : new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), lookDir);
     enemy.root.quaternion.slerp(targetQuat, 0.12);
   }
 
   triggerNewTypeFocus(
     now: number,
     focusMs: number,
-    pendingTypes: EnemyType[]
+    pendingTypes: EnemyType[],
+    waitBeforeFocusMs = 0
   ): { type: EnemyType; lookTarget: THREE.Vector3; cameraPos: THREE.Vector3; cameraUp: THREE.Vector3 } | null {
     for (const enemy of this.enemies) {
       if (!pendingTypes.includes(enemy.type)) continue;
       if (enemy.focusLocked || enemy.approachProgress < 1 || !enemy.justArrived) return null;
 
-      const focusUntil = now + focusMs;
+      const focusUntil = now + focusMs + Math.max(0, waitBeforeFocusMs);
       const focusGroup = this.enemies;
       focusGroup.forEach(member => {
         member.focusLocked = true;
@@ -515,10 +621,18 @@ export class EnemySquadron {
 
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(enemy.root.quaternion).normalize();
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(enemy.root.quaternion).normalize();
-      const frontDistance = enemy.boundingRadius * 2.3;
+      const lookTarget = enemy.root.position.clone();
+      if (enemy.type === EnemyType.Shuttle && enemy.root.children[0]) {
+        // The approach moves the root before rendering; refresh its world matrix
+        // so the close-up cannot frame the preceding frame's position.
+        enemy.root.updateWorldMatrix(true, true);
+        const modelBounds = new THREE.Box3().setFromObject(enemy.root.children[0]);
+        if (!modelBounds.isEmpty()) modelBounds.getCenter(lookTarget);
+      }
+      const frontDistance = enemy.boundingRadius * (enemy.type === EnemyType.Shuttle ? 3.8 : 2.3);
       const upOffset = enemy.boundingRadius * 0.22;
-      const cameraPos = enemy.root.position.clone().add(forward.multiplyScalar(frontDistance)).add(new THREE.Vector3(0, upOffset, 0));
-      return { type: enemy.type, lookTarget: enemy.root.position.clone(), cameraPos, cameraUp: up };
+      const cameraPos = lookTarget.clone().add(forward.multiplyScalar(frontDistance)).add(new THREE.Vector3(0, upOffset, 0));
+      return { type: enemy.type, lookTarget, cameraPos, cameraUp: up };
     }
     return null;
   }
@@ -530,10 +644,17 @@ export class EnemySquadron {
     if (now < this.waveFireHoldUntil) return; // pause fire for first seconds of each wave
     if (enemy.arrivalGraceUntil && now < enemy.arrivalGraceUntil) return; // grace window right after arrival
 
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(enemy.root.quaternion);
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(enemy.root.quaternion).normalize();
+    const toPlayer = playerPos.clone().sub(enemy.root.position);
+    if (toPlayer.lengthSq() < 1e-12) return;
+    toPlayer.normalize();
+    const forwardComponent = forward.dot(toPlayer);
+    // Include the 90-degree boundary despite floating-point rounding; never aim behind it.
+    if (forwardComponent < -1e-10) return;
+    if (forwardComponent < 0) toPlayer.addScaledVector(forward, -forwardComponent).normalize();
     if (enemy.burstShotsLeft > 0) {
       if (now < enemy.nextBurstShotAt) return;
-      this.spawnLaser(enemy, forward, playerPos);
+      this.spawnLaser(enemy, forward, toPlayer, playerPos);
       enemy.burstShotsLeft -= 1;
       enemy.nextBurstShotAt = now + THREE.MathUtils.randFloat(this.burstIntervalRange[0], this.burstIntervalRange[1]);
       if (enemy.burstShotsLeft <= 0) {
@@ -546,13 +667,9 @@ export class EnemySquadron {
     const timeSinceLast = now - enemy.lastShot;
     if (timeSinceLast < enemy.fireDelay) return;
 
-    const toPlayer = playerPos.clone().sub(enemy.root.position).normalize();
-    const aimDot = forward.dot(toPlayer);
-    if (aimDot < 0.78) return; // only fire when mostly facing the player
-
     enemy.burstShotsLeft = THREE.MathUtils.randInt(2, 3);
     enemy.nextBurstShotAt = now;
-    this.spawnLaser(enemy, forward, playerPos);
+    this.spawnLaser(enemy, forward, toPlayer, playerPos);
     enemy.burstShotsLeft -= 1;
     enemy.nextBurstShotAt = now + THREE.MathUtils.randFloat(this.burstIntervalRange[0], this.burstIntervalRange[1]);
   }
@@ -563,6 +680,8 @@ export class EnemySquadron {
 
   setActive(active: boolean): void {
     this.active = active;
+    if (!active) this.combatTrails?.reset();
+    if (!active) this.damageSmoke?.clear();
   }
 
   getAllyTargets(): readonly EnemyShip[] {
@@ -583,7 +702,7 @@ export class EnemySquadron {
     return enemy.type;
   }
 
-  private spawnLaser(enemy: EnemyShip, forward: THREE.Vector3, playerPos: THREE.Vector3): void {
+  private spawnLaser(enemy: EnemyShip, forward: THREE.Vector3, shotDirection: THREE.Vector3, playerPos: THREE.Vector3): void {
     const coreGeometry = new THREE.BoxGeometry(0.12, 0.12, 4.6);
     const glowGeometry = new THREE.BoxGeometry(0.28, 0.28, 5);
     const coreMaterial = new THREE.MeshBasicMaterial({
@@ -612,24 +731,7 @@ export class EnemySquadron {
       laser.position.copy(enemy.root.position).add(worldOffset);
       laser.position.add(forward.clone().multiplyScalar(1.4));
 
-      const missShot = Math.random() < 0.5; // 50% of shots are deliberate near-misses
-      const targetPos = playerPos.clone();
-      if (missShot) {
-        const missRadius = 10 + Math.random() * 12;
-        const offsetDir = new THREE.Vector3().randomDirection();
-        targetPos.add(offsetDir.multiplyScalar(missRadius));
-      } else {
-        // slight aim jitter so shots feel less perfect even when intended to hit
-        targetPos.add(
-          new THREE.Vector3(
-            THREE.MathUtils.randFloatSpread(enemy.archetype.aimSpread),
-            THREE.MathUtils.randFloatSpread(enemy.archetype.aimSpread),
-            THREE.MathUtils.randFloatSpread(enemy.archetype.aimSpread)
-          )
-        );
-      }
-
-      const aimDir = targetPos.sub(laser.position).normalize();
+      const aimDir = shotDirection.clone();
       laser.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), aimDir); // align beam to travel direction
       const velocity = aimDir.multiplyScalar(enemy.archetype.bulletSpeed);
 
@@ -644,7 +746,7 @@ export class EnemySquadron {
       if (this.enemyFireSound && this.listener) {
         const snd = new THREE.Audio(this.listener);
         snd.setBuffer(this.enemyFireSound);
-        const distance = enemy.root.position.distanceTo(targetPos);
+        const distance = enemy.root.position.distanceTo(playerPos);
         const volume = THREE.MathUtils.clamp((0.7 - distance / 500) * 3, 0.24, 1); // 3x louder overall
         snd.setVolume(volume);
         snd.setPlaybackRate(0.9 + Math.random() * 0.2);
@@ -721,6 +823,14 @@ export class EnemySquadron {
     } else {
       enemy.health -= 1;
       this.updateHealthFill(enemy);
+      if (enemy.health > 0 && enemy.health < enemy.archetype.health) {
+        enemy.electricDamage ??= createElectricDamage({ root: enemy.root, size: enemy.boundingRadius * .85 });
+        enemy.electricDamage.setSeverity((1 - enemy.health / enemy.archetype.health) / .75);
+        enemy.electricDamage.setDamaged(true);
+      }
+      if (enemy.type !== EnemyType.Shuttle && enemy.health > 0 && enemy.health < enemy.archetype.health * .5) {
+        this.damageSmoke ??= createEnemyDamageSmoke({ scene: this.scene });
+      }
     }
     enemy.hitFlashTimer = 0.4;
     if (enemy.health <= 0) {
@@ -737,8 +847,10 @@ export class EnemySquadron {
   }
 
   private destroyEnemy(enemy: EnemyShip): void {
+    enemy.electricDamage?.dispose();
+    this.damageSmoke?.remove(enemy);
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(enemy.root.quaternion);
-    this.explosions.trigger(enemy.root.position, enemy.boundingRadius * 1.6, forward);
+    this.explosions.trigger(enemy.root.position, enemy.boundingRadius * 1.6, forward, { brightCloud: true });
     this.scene.remove(enemy.root);
   }
 
@@ -892,8 +1004,9 @@ export class EnemySquadron {
     );
   }
 
-  private buildSpawnList(fighters: number, interceptors: number, includeAlpha: boolean, fighterType: EnemyType.Fighter | EnemyType.Patrol): EnemyType[] {
+  private buildSpawnList(fighters: number, interceptors: number, includeAlpha: boolean, fighterType: EnemyType.Fighter | EnemyType.Patrol, includeShuttle = false): EnemyType[] {
     const list: EnemyType[] = [];
+    if (includeShuttle) list.push(EnemyType.Shuttle, EnemyType.AlphaWing, EnemyType.AlphaWing);
     if (includeAlpha) {
       list.push(EnemyType.AlphaWing);
       const alphaInterceptCount = Math.min(2, interceptors);
@@ -1056,6 +1169,10 @@ export class EnemySquadron {
 
   getEnemyRoots(): THREE.Object3D[] {
     return this.enemies.map(e => e.root);
+  }
+
+  getWaveApproachDuration(): number {
+    return this.enemies.reduce((duration, enemy) => Math.max(duration, enemy.approachDuration), 0);
   }
 
   getEnemyTypes(): EnemyType[] {
