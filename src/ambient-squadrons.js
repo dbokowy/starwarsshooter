@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { orientForward, steerForward } from './flight-steering.js';
-import { BACKGROUND_SPEED_MULTIPLIER, dogfightIntercept, rollDuringFlight } from './dogfight-maneuvers.js';
+import { BACKGROUND_SPEED_MULTIPLIER, BACKGROUND_FLIGHT_SPEED_MULTIPLIER, dogfightIntercept, rollDuringFlight } from './dogfight-maneuvers.js';
 import { createFighterTrails, DECORATIVE_RENDER_DISTANCE } from './fighter-trails.js';
 import { createDecorativeDogfightFire, replacementPosition } from './decorative-dogfight-fire.js';
 
@@ -37,10 +37,10 @@ function fighterGeometry(type) {
   return merged;
 }
 
-export function createAmbientSquadrons({ player, camera = null, onFighterDestroyed = () => {} }) {
+export function createAmbientSquadrons({ player, camera = null, getStation = () => null, onFighterDestroyed = () => {} }) {
   const group = new THREE.Group(); group.visible = false;
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: .15, fog: false });
-  const definitions = [['xwing', 25], ['tie', 13]];
+  const definitions = [['xwing', 11], ['tie', 7]];
   const meshes = new Map(), fighters = [];
   for (const [type, count] of definitions) {
     const mesh = new THREE.InstancedMesh(fighterGeometry(type), material, count);
@@ -53,7 +53,7 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
     }
   }
   const rebels = fighters.filter(f => f.side === 'rebel'), ties = fighters.filter(f => f.side === 'empire');
-  const flightTrails = createFighterTrails({ fighters, group, camera, maxDistance: DECORATIVE_RENDER_DISTANCE });
+  const flightTrails = createFighterTrails({ fighters, group, camera, maxDistance: DECORATIVE_RENDER_DISTANCE, burstCooldown: 2.7 });
   const trail = new THREE.InstancedMesh(new THREE.CylinderGeometry(.2, .4, 18, 4),
     new THREE.MeshBasicMaterial({ color: 0x75baff, transparent: true, opacity: .48, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), rebels.length * 4);
   trail.name = 'ambient-engine-exhaust'; trail.geometry.rotateX(Math.PI / 2); trail.frustumCulled = false; trail.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(trail);
@@ -70,17 +70,31 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
   const matrix = new THREE.Matrix4(), local = new THREE.Matrix4(), rotation = new THREE.Quaternion();
   const scale = new THREE.Vector3(1, 1, 1), beamScale = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
   const relative = new THREE.Vector3(), steer = new THREE.Vector3(), aim = new THREE.Vector3(), tangent = new THREE.Vector3();
-  const stationCenter = new THREE.Vector3(0, -1800, -8500), stationOffset = new THREE.Vector3();
+  const stationCenter = new THREE.Vector3(0, -1800, -8500), stationOffset = new THREE.Vector3(), engagementCenter = new THREE.Vector3();
+  const stationDirection = new THREE.Vector3();
   const look = new THREE.Matrix4(), shotDirection = new THREE.Vector3(), shotPosition = new THREE.Vector3();
   const segment = new THREE.Line3(), previous = new THREE.Vector3(), closest = new THREE.Vector3();
   let lastTime = 0;
 
+  function updateEngagementCenter() {
+    const stationPosition = getStation();
+    if (stationPosition) stationCenter.copy(stationPosition);
+    stationDirection.subVectors(stationCenter, player.position);
+    if (stationDirection.lengthSq() < 1e-8) stationDirection.set(0, 0, -1);
+    engagementCenter.copy(player.position).addScaledVector(stationDirection.normalize(), 350);
+    stationOffset.subVectors(engagementCenter, stationCenter);
+    if (stationOffset.lengthSq() < 5500 * 5500) {
+      if (stationOffset.lengthSq() < 1) stationOffset.set(0, 0, 1);
+      engagementCenter.copy(stationCenter).addScaledVector(stationOffset.normalize(), 5500);
+    }
+  }
   function place(fighter, index, replacement = false) {
     const lane = fighter.side === 'empire' ? index % ties.length : index;
-    const angle = lane * 2.399963, radius = 750 + (lane % 7) * 340;
+    const angle = lane * 2.399963, radius = 380 + (lane % 7) * 145;
     if (replacement) replacementPosition(fighter.position, player, camera, lane);
     else {
-      fighter.position.copy(player.position).add(new THREE.Vector3(Math.sin(angle) * radius, Math.sin(lane * 1.7) * 500, Math.cos(angle) * radius));
+      updateEngagementCenter();
+      fighter.position.copy(engagementCenter).add(new THREE.Vector3(Math.sin(angle) * radius, Math.sin(lane * 1.7) * 280, Math.cos(angle) * radius));
       if (fighter.side === 'empire') fighter.position.add(new THREE.Vector3(55, 25, -75));
     }
     // Keep the wider spawn volume outside the Death Star's visible surface.
@@ -89,8 +103,8 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
       if (stationOffset.lengthSq() < 1) stationOffset.set(0, 0, 1);
       fighter.position.copy(stationCenter).addScaledVector(stationOffset.normalize(), 5200);
     }
-    fighter.velocity.set(Math.cos(angle), .12 * Math.sin(lane), -Math.sin(angle)).normalize().multiplyScalar((fighter.side === 'empire' ? 487.5 : 425) * BACKGROUND_SPEED_MULTIPLIER);
-    if (replacement) fighter.velocity.subVectors(player.position, fighter.position).normalize().multiplyScalar((fighter.side === 'empire' ? 487.5 : 425) * BACKGROUND_SPEED_MULTIPLIER);
+    fighter.velocity.set(Math.cos(angle), .12 * Math.sin(lane), -Math.sin(angle)).normalize().multiplyScalar((fighter.side === 'empire' ? 487.5 : 425) * BACKGROUND_FLIGHT_SPEED_MULTIPLIER);
+    if (replacement) fighter.velocity.subVectors(player.position, fighter.position).normalize().multiplyScalar((fighter.side === 'empire' ? 487.5 : 425) * BACKGROUND_FLIGHT_SPEED_MULTIPLIER);
     aim.copy(fighter.position).add(fighter.velocity);
     look.lookAt(fighter.position, aim, up);
     fighter.root.quaternion.setFromRotationMatrix(look);
@@ -107,6 +121,7 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
     lastTime = time;
     const dt = Math.min(Math.max(delta, 0), .1);
     if (camera) { camera.updateMatrixWorld(); camera.getWorldPosition(cameraPosition); frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
+    updateEngagementCenter();
     const counts = { xwing: 0, tie: 0 }; let trailCount = 0;
     for (const fighter of fighters) {
       if (!fighter.alive && time >= fighter.respawnAt) place(fighter, fighter.lane, true);
@@ -114,8 +129,9 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
       fighter.target = opponents[fighter.lane % opponents.length];
       if (!fighter.target.alive) fighter.target = opponents.find(other => other.alive) ?? null;
       if (fighter.alive && dt > 0) {
-        relative.subVectors(fighter.position, player.position);
-        if (relative.lengthSq() > 3500 * 3500) steer.copy(relative).negate().normalize();
+        relative.subVectors(fighter.position, engagementCenter);
+        const returning = relative.lengthSq() > 1050 * 1050;
+        if (returning) steer.copy(relative).negate().normalize();
         else if (fighter.side === 'empire' && fighter.target) {
           dogfightIntercept(aim, fighter.target, time, fighter.lane);
           steer.subVectors(aim, fighter.position).normalize();
@@ -146,8 +162,8 @@ export function createAmbientSquadrons({ player, camera = null, onFighterDestroy
           if (inward < 0) steer.addScaledVector(stationOffset, -inward);
           steer.addScaledVector(stationOffset, 1).normalize();
         }
-        const turnRate = fighter.side === 'empire' ? .6 : avoidingStation ? .6 : .35;
-        steerForward(fighter.velocity, steer, (fighter.side === 'empire' ? 537.5 : 450) * BACKGROUND_SPEED_MULTIPLIER, turnRate, dt);
+        const turnRate = returning ? .78 : fighter.side === 'empire' ? .6 : avoidingStation ? .6 : .35;
+        steerForward(fighter.velocity, steer, (fighter.side === 'empire' ? 537.5 : 450) * BACKGROUND_FLIGHT_SPEED_MULTIPLIER, turnRate, dt);
         fighter.position.addScaledVector(fighter.velocity, dt);
         orientForward(fighter.root.quaternion, fighter.velocity);
         if (fighter.type === 'xwing') rollDuringFlight(fighter, time, dt, fighter.lane);

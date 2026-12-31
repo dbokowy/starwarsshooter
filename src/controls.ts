@@ -1,8 +1,12 @@
 import { InputState } from './types.js';
+import { DEFAULT_BINDINGS } from './game-settings.js';
 
 export type InputController = {
   state: InputState;
   dispose: () => void;
+  setEnabled: (enabled: boolean) => void;
+  setBindings: (bindings: Record<string, string[]>) => void;
+  getBindings: () => Record<string, string[]>;
 };
 
 type CleanupFn = () => void;
@@ -26,63 +30,33 @@ export function createInputController(target: HTMLElement, onShoot: () => void):
   let lastShiftPressAt = -Infinity;
   const shiftDoubleTapMs = 320;
 
+  let enabled = true;
+  let bindings: Record<string, string[]> = Object.fromEntries(Object.entries(DEFAULT_BINDINGS).map(([name, keys]) => [name, [...keys]]));
+  const pressed = new Set<string>();
   const handleKey = (event: KeyboardEvent, isDown: boolean) => {
-    switch (event.code) {
-      case 'KeyW':
-      case 'ArrowUp':
-        state.pitchUp = isDown;
-        break;
-      case 'KeyS':
-      case 'ArrowDown':
-        state.pitchDown = isDown;
-        break;
-      case 'KeyA':
-      case 'ArrowLeft':
-        state.yawLeft = isDown;
-        break;
-      case 'KeyD':
-      case 'ArrowRight':
-        state.yawRight = isDown;
-        break;
-      case 'KeyZ':
-        state.strafeLeft = isDown;
-        break;
-      case 'KeyC':
-        state.strafeRight = isDown;
-        break;
-      case 'Space':
-        state.up = isDown;
-        break;
-      case 'ControlLeft':
-        state.down = isDown;
-        break;
-      case 'ShiftLeft':
-      case 'ShiftRight':
-        if (isDown && event.repeat) return;
-        if (isDown && !state.boost) {
-          const now = performance.now();
-          if (now - lastShiftPressAt <= shiftDoubleTapMs) {
-            state.overboost = true;
-          }
-          lastShiftPressAt = now;
-        }
-        state.boost = isDown;
-        if (!isDown) {
-          state.overboost = false;
-        }
-        break;
-      case 'KeyQ':
-        state.rollLeft = isDown;
-        break;
-      case 'KeyE':
-        state.rollRight = isDown;
-        break;
-      default:
-        break;
+    if (!enabled) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return;
+    const action = Object.keys(bindings).find(name => bindings[name].includes(event.code));
+    if (!action) return;
+    if (isDown) pressed.add(event.code); else pressed.delete(event.code);
+    if (action === 'shoot') { if (isDown && !event.repeat) onShoot(); return; }
+    if (action === 'boost') {
+      if (isDown && event.repeat) return;
+      if (isDown && !state.boost) {
+        const now = performance.now();
+        if (now - lastShiftPressAt <= shiftDoubleTapMs) state.overboost = true;
+        lastShiftPressAt = now;
+      }
+      state.boost = bindings.boost.some(key => pressed.has(key));
+      if (!state.boost) state.overboost = false;
+      return;
     }
+    (state as unknown as Record<string, boolean>)[action] = bindings[action].some(key => pressed.has(key));
   };
 
   const handlePointer = (event: PointerEvent) => {
+    if (!enabled) return;
     if ((event.target as HTMLElement | null)?.closest('#mobile-ui')) return; // ignore taps on HUD buttons
     if (event.button !== 0) return; // only left click shoots; right click reserved for camera orbit
     onShoot();
@@ -105,7 +79,7 @@ export function createInputController(target: HTMLElement, onShoot: () => void):
   let teardownMobile: CleanupFn | null = null;
   if (isTouchDevice()) {
     document.body.classList.add('is-touch');
-    teardownMobile = setupMobileControls(state, onShoot);
+    teardownMobile = setupMobileControls(state, () => { if (enabled) onShoot(); });
   }
 
   const dispose = () => {
@@ -115,7 +89,9 @@ export function createInputController(target: HTMLElement, onShoot: () => void):
     resetState(state);
   };
 
-  return { state, dispose };
+  const setEnabled = (value: boolean) => { enabled = value; pressed.clear(); resetState(state); lastShiftPressAt = -Infinity; };
+  const setBindings = (next: Record<string, string[]>) => { bindings = next; pressed.clear(); resetState(state); lastShiftPressAt = -Infinity; };
+  return { state, dispose, setEnabled, setBindings, getBindings: () => bindings };
 }
 
 function setupMobileControls(state: InputState, onShoot: () => void): CleanupFn {

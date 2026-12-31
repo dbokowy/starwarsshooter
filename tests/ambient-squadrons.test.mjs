@@ -12,8 +12,8 @@ async function setup(camera = null) {
 
 test('additional squadrons surround the player at varied distances', async () => {
   const { player, battle } = await setup();
-  assert.equal(battle.fighters.filter(f => f.type === 'xwing').length, 25);
-  assert.equal(battle.fighters.filter(f => f.type === 'tie').length, 13);
+  assert.equal(battle.fighters.filter(f => f.type === 'xwing').length, 11);
+  assert.equal(battle.fighters.filter(f => f.type === 'tie').length, 7);
   assert.equal(battle.fighters.filter(f => f.side === 'rebel' && f.type !== 'xwing').length, 0);
   const offsets = battle.fighters.map(f => f.position.clone().sub(player.position));
   assert.ok(offsets.some(p => p.z < -300) && offsets.some(p => p.z > 300));
@@ -62,7 +62,7 @@ test('every decorative X-wing has four engine exhausts and a flight trail', asyn
   battle.update(1, .05);
   const exhaust = battle.group.getObjectByName('ambient-engine-exhaust');
   assert.ok(exhaust, 'engine exhaust mesh exists');
-  assert.equal(exhaust.count, 25 * 4);
+  assert.equal(exhaust.count, 11 * 4);
   assert.ok(battle.group.getObjectByName('fighter-flight-trails'));
 });
 

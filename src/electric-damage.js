@@ -12,13 +12,14 @@ const viewport = new THREE.Vector2();
 function material() {
   if (sharedMaterial) return sharedMaterial;
   sharedMaterial = new THREE.ShaderMaterial({
-    uniforms: { clock: { value: 0 }, damageSeverity: { value: 1 }, viewport: { value: new THREE.Vector2(1280, 720) } },
+    uniforms: { clock: { value: 0 }, damageSeverity: { value: 1 }, independentTiming: { value: 0 }, viewport: { value: new THREE.Vector2(1280, 720) } },
     vertexShader: `
-      uniform float clock; uniform float damageSeverity; uniform vec2 viewport;
-      attribute vec3 otherEnd; attribute float side; attribute float knot; attribute float otherKnot; attribute float arcId; attribute float motionScale;
+      uniform float clock; uniform float damageSeverity; uniform float independentTiming; uniform vec2 viewport;
+      attribute vec3 otherEnd; attribute float side; attribute float knot; attribute float otherKnot; attribute float arcId; attribute float motionScale; attribute float timingRate; attribute float timingPhase;
       varying float vSide; varying float vFlicker;
       vec3 moveKnot(vec3 p, float n) {
-        float s = floor(clock * 11.0) + arcId * 19.0 + n * 7.0;
+        float rate = mix(1.0, timingRate, independentTiming);
+        float s = floor(clock * 11.0 * rate + timingPhase * 5.0 * independentTiming) + arcId * 19.0 + n * 7.0;
         vec3 noise = vec3(sin(s * 2.71), cos(s * 3.17), sin(s * 1.91 + 3.0));
         return p + noise * motionScale;
       }
@@ -31,10 +32,12 @@ function material() {
         a.xy += perpendicular * side * vec2(3.2, 3.2) / max(viewport, vec2(1.0)) * a.w;
         gl_Position = a;
         vSide = side;
-        float interval = floor(clock * 2.0);
+        float rate = mix(1.0, timingRate, independentTiming);
+        float phase = timingPhase * independentTiming;
+        float interval = floor(clock * 2.0 * rate + phase * 3.0);
         float chance = fract(sin(interval * 12.9898 + arcId * 78.233) * 43758.5453);
         float arcAvailability = step(chance, mix(0.08, 1.0, clamp(damageSeverity, 0.0, 1.0)));
-        vFlicker = arcAvailability * smoothstep(0.7, 0.95, sin(clock * 17.0 + arcId * 7.3) * sin(clock * 11.3 + arcId * 3.1));
+        vFlicker = arcAvailability * smoothstep(0.7, 0.95, sin(clock * 17.0 * rate + arcId * 7.3 + phase * 6.28) * sin(clock * 11.3 / rate + arcId * 3.1));
       }`,
     fragmentShader: `
       varying float vSide; varying float vFlicker;
@@ -52,10 +55,11 @@ function material() {
 }
 
 function createArcMesh(size, anchors, spatial) {
-  const positions = [], other = [], sides = [], knots = [], otherKnots = [], ids = [], scales = [];
+  const positions = [], other = [], sides = [], knots = [], otherKnots = [], ids = [], scales = [], rates = [], phases = [];
   const pattern = [[0, 0, 0], [.12,.03,.04], [.22,-.03,.08], [.34,.04,.05], [.43,-.02,.12], [.56,.01,.09], [.70,0,.15]];
   function addVertex(point, opposite, side, knot, otherKnot, id) {
     positions.push(...point); other.push(...opposite); sides.push(side); knots.push(knot); otherKnots.push(otherKnot); ids.push(id); scales.push(size * .026);
+    rates.push(.72 + .56 * (((id + 1) * .61803398875) % 1)); phases.push(((id + 1) * .754877666) % 1);
   }
   anchors.forEach((anchor, index) => {
     for (let branch = 0; branch < 2; branch++) {
@@ -77,7 +81,7 @@ function createArcMesh(size, anchors, spatial) {
     }
   });
   const geometry = new THREE.BufferGeometry();
-  for (const [name, values, n] of [['position',positions,3],['otherEnd',other,3],['side',sides,1],['knot',knots,1],['otherKnot',otherKnots,1],['arcId',ids,1],['motionScale',scales,1]])
+  for (const [name, values, n] of [['position',positions,3],['otherEnd',other,3],['side',sides,1],['knot',knots,1],['otherKnot',otherKnots,1],['arcId',ids,1],['motionScale',scales,1],['timingRate',rates,1],['timingPhase',phases,1]])
     geometry.setAttribute(name,new THREE.Float32BufferAttribute(values,n));
   geometry.computeBoundingSphere(); geometry.boundingSphere.radius += size * .2;
   const mesh = new THREE.Mesh(geometry,material()); mesh.name = 'electrical-arcs'; mesh.renderOrder = 22;
@@ -86,12 +90,13 @@ function createArcMesh(size, anchors, spatial) {
     sharedMaterial.uniforms.viewport.value.copy(viewport);
     sharedMaterial.uniforms.clock.value = performance.now() / 1000;
     sharedMaterial.uniforms.damageSeverity.value = mesh.userData.electricSeverity ?? 1;
+    sharedMaterial.uniforms.independentTiming.value = mesh.userData.independentTiming ? 1 : 0;
     sharedMaterial.uniformsNeedUpdate = true;
   };
   return mesh;
 }
 
-export function createElectricDamage({ root, size = 14, anchors = null, spatial = false }) {
+export function createElectricDamage({ root, size = 14, anchors = null, spatial = false, independentTiming = false }) {
   let mesh = null, severity = 1;
   const locations = anchors?.length ? anchors : [
     new THREE.Vector3(-size * .7, size * .1, -size * .2), new THREE.Vector3(size * .7, size * .1, -size * .2),
@@ -107,7 +112,7 @@ export function createElectricDamage({ root, size = 14, anchors = null, spatial 
   }
   return {
     setDamaged(active) {
-      if (active && !mesh) { mesh = createArcMesh(arcSize, locations, spatial); root.add(mesh); }
+      if (active && !mesh) { mesh = createArcMesh(arcSize, locations, spatial); mesh.userData.independentTiming = independentTiming; root.add(mesh); }
       applySeverity();
       if (mesh) mesh.visible = !!active;
     },

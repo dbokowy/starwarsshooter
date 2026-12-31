@@ -8,7 +8,20 @@ export function resetFlightView(camera, player, smoothedLook, previousPosition, 
   camera.updateMatrixWorld();
 }
 
-/** Place the level-two flight start one third of the way toward the backdrop. */
-export function moveFlightTowardBackdrop(player, backdrop) {
-  player.position.lerp(backdrop.position, 1 / 3);
+/** Restore the reference approach: the station to starboard and the wreck ahead. */
+export function moveFlightTowardBackdrop(player, backdrop, referencePosition = backdrop.position) {
+  player.position.copy(referencePosition).add({ x: 696, y: 1083, z: 10450 });
+  player.rotation.set(0, .463, 0);
+}
+
+/** Carry the chase rig with the ship so frame-time variation cannot change its distance. */
+export function carryFlightCamera(cameraPosition, look, position, previousPosition) {
+  const dx = position.x - previousPosition.x, dy = position.y - previousPosition.y, dz = position.z - previousPosition.z;
+  cameraPosition.x += dx; cameraPosition.y += dy; cameraPosition.z += dz;
+  look.x += dx; look.y += dy; look.z += dz;
+}
+
+/** Preserve the existing 60 fps response while making damping time based. */
+export function flightCameraBlend(at60fps, delta) {
+  return 1 - Math.pow(1 - at60fps, Math.max(0, delta) * 60);
 }

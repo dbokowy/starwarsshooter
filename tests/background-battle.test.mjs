@@ -20,7 +20,7 @@ test('capital fleets surround a clear flight corridor in front of the station', 
 test('background formations use instancing, begin spread out and move', () => {
   const battle = createBackgroundBattle({ xwing: model(), tie: model(), frigate: model(), mobile: false });
   assert.equal(battle.group.visible, false);
-  assert.equal(battle.fighters.length, 6);
+  assert.equal(battle.fighters.length, 4);
   assert.ok(battle.group.children.filter(o => o.isInstancedMesh).length <= 3);
   assert.ok(battle.fighters.every(f => f.position.length() < 1200));
   const initial = battle.fighters[0].position.clone();

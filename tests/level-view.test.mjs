@@ -6,17 +6,30 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { resetFlightView } from '../src/level-view.js';
 import * as flightView from '../src/level-view.js';
 
-test('level two starts one third closer to the Death Star without moving it', () => {
-  assert.equal(typeof flightView.moveFlightTowardBackdrop, 'function');
-  const player = new THREE.Object3D(); player.position.set(0, 0, 40);
-  const backdrop = new THREE.Object3D(); backdrop.position.set(0, -1800, -8500);
-  const initial = player.position.clone(), station = backdrop.position.clone();
-  const initialDistance = initial.distanceTo(station);
-  flightView.moveFlightTowardBackdrop(player, backdrop);
-  assert.ok(Math.abs(player.position.distanceTo(station) / initialDistance - 2 / 3) < 1e-10);
-  assert.ok(player.position.distanceTo(initial.clone().lerp(station, 1 / 3)) < 1e-10);
-  assert.ok(backdrop.position.equals(station));
-  assert.ok(player.position.z > -5000, 'start remains inside the flight area');
+test('moving the station does not move the level-two starting position', () => {
+  const player=new THREE.Object3D(), station=new THREE.Object3D(), reference=new THREE.Vector3(0,-1800,-8500);
+  station.position.copy(reference); flightView.moveFlightTowardBackdrop(player,station,reference);
+  const before=player.position.clone(); station.position.y += 7960;
+  flightView.moveFlightTowardBackdrop(player,station,reference);
+  assert.ok(player.position.equals(before));
+});
+
+test('level two start matches the reference framing and is independent of the previous flight', () => {
+  const player=new THREE.Object3D(), star=new THREE.Object3D(), camera=new THREE.PerspectiveCamera(70, 1909/827, .1, 50000);
+  star.position.set(0,-1800,-8500);player.position.set(2000,300,1200);player.rotation.set(.3,.2,.1);
+  flightView.moveFlightTowardBackdrop(player,star);
+  const firstPosition=player.position.clone(), firstRotation=player.quaternion.clone();
+  const look=new THREE.Vector3(), previous=new THREE.Vector3();
+  resetFlightView(camera,player,look,previous,new THREE.Vector3(0,6,14),new THREE.Vector3(0,2.3,-14));
+  const center=star.position.clone().applyMatrix4(camera.matrixWorldInverse), depth=-center.z, radius=4000;
+  const f=827/(2*Math.tan(THREE.MathUtils.degToRad(35))), denominator=depth*depth-radius*radius;
+  const px=1909/2+f*center.x*depth/denominator, py=827/2-f*center.y*depth/denominator;
+  const screenRadius=f*radius*Math.sqrt(depth*depth+center.y*center.y-radius*radius)/denominator;
+  assert.ok(Math.abs(px-1247)<40 && Math.abs(py-413)<35, `station center ${px}, ${py}`);
+  assert.ok(Math.abs(screenRadius-277)<30, `station radius ${screenRadius}`);
+  assert.ok(player.position.z > 1500, 'start is farther back than the previous one-third placement');
+  player.position.set(-999,123,456);player.rotation.set(-1,-1,-1);flightView.moveFlightTowardBackdrop(player,star);
+  assert.ok(player.position.distanceTo(firstPosition)<1e-8 && Math.abs(player.quaternion.dot(firstRotation))>1-1e-12, 'retry and debug jump use the same pose');
 });
 
 test('level transition frames the player and Death Star and resets movement history', async () => {

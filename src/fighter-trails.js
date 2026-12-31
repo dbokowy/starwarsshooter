@@ -3,8 +3,8 @@
 // A single pooled draw per squadron. A short-lived wake is emitted only during
 // a sharp turn, a roll, or acceleration; old points fade in world space.
 export const DECORATIVE_RENDER_DISTANCE = 2500;
-export function createFighterTrails({ fighters, group, camera = null, maxDistance = Infinity }) {
-  const capacity = 8, interval = .06, lifetime = .48, burst = .28, cooldown = 1.35;
+export function createFighterTrails({ fighters, group, camera = null, maxDistance = Infinity, burstCooldown = 1.35 }) {
+  const capacity = 8, interval = .06, lifetime = .48, burst = .28;
   const positions = new Float32Array(fighters.length * capacity * 6);
   const colors = new Float32Array(positions.length);
   const geometry = new THREE.BufferGeometry();
@@ -19,7 +19,7 @@ export function createFighterTrails({ fighters, group, camera = null, maxDistanc
     times: new Float32Array(capacity), head: 0, count: 0, elapsed: 0, clock: 0, burst: 0, cooldown: 0,
     velocity: new THREE.Vector3(), rotation: new THREE.Quaternion(), initialized: false }));
   const trailColor = new THREE.Color(0x75baff);
-  const anchor = new THREE.Vector3(), previous = new THREE.Vector3();
+  const anchor = new THREE.Vector3(), previous = new THREE.Vector3(), arrivalEnd = new THREE.Vector3();
   const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), sphere = new THREE.Sphere(new THREE.Vector3(), 450), cameraPosition = new THREE.Vector3();
   function clearHistory(h) { h.head = 0; h.count = 0; h.elapsed = 0; h.clock = 0; h.burst = 0; h.cooldown = 0; h.initialized = false; }
   function reset() { histories.forEach(clearHistory); geometry.setDrawRange(0, 0); }
@@ -32,27 +32,47 @@ export function createFighterTrails({ fighters, group, camera = null, maxDistanc
       const fighter = fighters[i], h = histories[i];
       if (!fighter.alive) { clearHistory(h); continue; }
       if (camera && fighter.position.distanceToSquared(cameraPosition) > maxDistance * maxDistance) { clearHistory(h); continue; }
+      if (fighter.shortArrival) {
+        // A compact, faint wake follows the ship instead of spanning the huge
+        // distance covered between samples during a cinematic fly-in.
+        clearHistory(h);
+        const speed = fighter.velocity.length();
+        if (speed < .001 || !(fighter.arrivalTrailAlpha > 0)) continue;
+        anchor.copy(fighter.position).addScaledVector(fighter.velocity, -(fighter.trailOffset ?? 10) / speed);
+        sphere.center.copy(anchor);
+        if (camera && !frustum.intersectsSphere(sphere)) continue;
+        arrivalEnd.copy(anchor).addScaledVector(fighter.velocity, -Math.min(70, Math.max(12, speed * .04)) / speed);
+        const brightness = .22 * THREE.MathUtils.clamp(fighter.arrivalTrailAlpha, 0, 1);
+        let offset = vertices++ * 3;
+        positions[offset] = anchor.x; positions[offset + 1] = anchor.y; positions[offset + 2] = anchor.z;
+        colors[offset] = trailColor.r * brightness; colors[offset + 1] = trailColor.g * brightness; colors[offset + 2] = trailColor.b * brightness;
+        offset = vertices++ * 3;
+        positions[offset] = arrivalEnd.x; positions[offset + 1] = arrivalEnd.y; positions[offset + 2] = arrivalEnd.z;
+        colors[offset] = colors[offset + 1] = colors[offset + 2] = 0;
+        continue;
+      }
       h.clock += dt; h.cooldown = Math.max(0, h.cooldown - dt);
-      if (h.initialized && dt > 0) {
+      if (!fighter.continuous && !fighter.suppressBurst && h.initialized && dt > 0) {
         const speed = fighter.velocity.length(), oldSpeed = h.velocity.length();
         const dot = speed > .001 && oldSpeed > .001 ? THREE.MathUtils.clamp(fighter.velocity.dot(h.velocity) / (speed * oldSpeed), -1, 1) : 1;
         const turn = Math.acos(dot) / dt;
         const roll = fighter.root ? fighter.root.quaternion.angleTo(h.rotation) / dt : 0;
         const acceleration = (speed - oldSpeed) / dt;
         if (h.cooldown <= 0 && (turn > .32 || roll > .58 || acceleration > 80)) {
-          h.burst = burst; h.cooldown = cooldown; h.count = 0; h.elapsed = interval;
+          h.burst = burst; h.cooldown = burstCooldown; h.count = 0; h.elapsed = interval;
         }
       }
       h.velocity.copy(fighter.velocity); if (fighter.root) h.rotation.copy(fighter.root.quaternion); h.initialized = true;
       anchor.copy(fighter.position);
       if (fighter.velocity.lengthSq() > 0) anchor.addScaledVector(fighter.velocity, -(fighter.trailOffset ?? 10) / fighter.velocity.length());
-      if (h.burst > 0 && dt > 0) {
+      if (fighter.continuous) h.burst = 0;
+      if ((fighter.continuous || h.burst > 0) && dt > 0) {
         h.elapsed += dt;
         if (h.elapsed >= interval) {
           h.elapsed %= interval; h.head = (h.head + 1) % capacity;
           h.points[h.head].copy(anchor); h.times[h.head] = h.clock; h.count = Math.min(h.count + 1, capacity);
         }
-        h.burst = Math.max(0, h.burst - dt);
+        if (!fighter.continuous) h.burst = Math.max(0, h.burst - dt);
       }
       sphere.center.copy(anchor);
       if (camera && !frustum.intersectsSphere(sphere)) continue;

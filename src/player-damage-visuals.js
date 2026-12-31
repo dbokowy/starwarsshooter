@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // Small pooled world-space puffs and surface-local scorch marks; neither
 // modifies the model's textures or affects collisions or flight.
-export function createPlayerDamageVisuals({ scene, root }) {
+export function createPlayerDamageVisuals({ scene, root, smokeName = 'player-damage-smoke' }) {
   const capacity = 48, positions = new Float32Array(capacity * 3), sizes = new Float32Array(capacity), alphas = new Float32Array(capacity);
   const particles = Array.from({length: capacity}, () => ({position:new THREE.Vector3(), age:Infinity, life:2.6, drift:new THREE.Vector3()}));
   const geometry = new THREE.BufferGeometry();
@@ -16,7 +16,7 @@ export function createPlayerDamageVisuals({ scene, root }) {
     fragmentShader:`varying float vAlpha; void main(){ vec2 p=gl_PointCoord*2.0-1.0; float r=length(p); float rough=1.0+0.12*sin(p.x*13.0)*sin(p.y*11.0); float a=1.0-smoothstep(0.25,1.0,r*rough); vec3 ash=mix(vec3(0.035,0.038,0.045),vec3(0.18,0.18,0.19),smoothstep(0.25,0.95,r)); gl_FragColor=vec4(ash,a*vAlpha); }`,
     transparent:true,depthWrite:false,depthTest:true,fog:false
   });
-  const smoke=new THREE.Points(geometry,smokeMaterial);smoke.name='player-damage-smoke';smoke.frustumCulled=false;smoke.visible=false;scene.add(smoke);
+  const smoke=new THREE.Points(geometry,smokeMaterial);smoke.name=smokeName;smoke.frustumCulled=false;smoke.visible=false;scene.add(smoke);
   const viewport=new THREE.Vector2(); smoke.onBeforeRender=(renderer,_scene,camera)=>{renderer.getDrawingBufferSize(viewport);smokeMaterial.uniforms.pointMultiplier.value=viewport.y*.5*camera.projectionMatrix.elements[5];};
   let health=1, elapsed=0, head=0, serial=0, scars=null;
   const origin=new THREE.Vector3(), matrix=new THREE.Matrix4(), local=new THREE.Vector3(), normal=new THREE.Vector3(), quaternion=new THREE.Quaternion(), inverseRoot=new THREE.Quaternion(), scale=new THREE.Vector3();

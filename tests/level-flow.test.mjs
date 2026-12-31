@@ -1,7 +1,28 @@
 ﻿import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { nextEncounter, levelTwoWave } from '../src/level-flow.js';
+import * as levelFlow from '../src/level-flow.js';
+
+test('the first-level cruiser is unlocked only after the fourth wave has actually begun', () => {
+  assert.equal(typeof levelFlow.cruiserWaveUnlocked, 'function');
+  for (const activeWave of [0, 1, 2, 3]) assert.equal(levelFlow.cruiserWaveUnlocked(1, activeWave), false);
+  for (const activeWave of [4, 5, 6]) assert.equal(levelFlow.cruiserWaveUnlocked(1, activeWave), true);
+  assert.equal(levelFlow.cruiserWaveUnlocked(2, 4), false, 'the first-level attack does not run on level two');
+});
+
+test('Death Star fire is unlocked only after the third level-two wave has actually begun', () => {
+  assert.equal(typeof levelFlow.deathStarWaveUnlocked, 'function');
+  for (const activeWave of [0, 1, 2]) assert.equal(levelFlow.deathStarWaveUnlocked(2, activeWave), false);
+  for (const activeWave of [3, 4]) assert.equal(levelFlow.deathStarWaveUnlocked(2, activeWave), true);
+  assert.equal(levelFlow.deathStarWaveUnlocked(1, 6), false);
+});
 import * as flow from '../src/level-flow.js';
+
+test('retry after a loss restarts the current map while victory restarts the campaign', () => {
+  assert.equal(flow.resultRetryLevel(1, true), 1);
+  assert.equal(flow.resultRetryLevel(2, true), 2);
+  assert.equal(flow.resultRetryLevel(2, false), 1);
+});
 
 test('both levels leave the same ten-second interval before the first wave', () => {
   assert.equal(flow.FIRST_WAVE_DELAY_MS, 10000);

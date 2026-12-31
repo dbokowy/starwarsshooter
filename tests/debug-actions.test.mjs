@@ -22,7 +22,7 @@ test('debug damage and repair use normal player, ally and enemy mechanics', () =
     getAllies: () => allies, getEnemies: () => enemies, damagePlayer: n => calls.push(['player',n]), onEnemyDestroyed: t => calls.push(['destroyed',t]) });
   assert.ok(actions.damagePlayer()); assert.ok(actions.healPlayer());
   assert.ok(actions.damageAlly()); assert.ok(actions.renewAllies()); assert.ok(actions.damageEnemy());
-  assert.deepEqual(calls, [['player',25], 'heal', ['ally',root,3], ['renew',2,3], ['enemy',foe], ['destroyed','fighter']]);
+  assert.deepEqual(calls, [['player',25], 'heal', ['ally',root,25], ['renew',2,3], ['enemy',foe], ['destroyed','fighter']]);
 });
 
 test('actions safely report when a live player, ally or enemy is unavailable', () => {
@@ -50,7 +50,7 @@ test('electrical and wreck-fire toggles survive hide and return', () => {
 
 test('wreck fire preference is retained when the model loads later', async () => {
   const scene = new THREE.Scene(), player = new THREE.Object3D();
-  const loader = { loadAsync: async () => ({scene: new THREE.Mesh(new THREE.BoxGeometry(8,3,5), new THREE.MeshBasicMaterial())}) };
+  const loader = { loadAsync: async () => ({scene: new THREE.Mesh(new THREE.BoxGeometry(8,3,5), new THREE.MeshBasicMaterial()), animations:[new THREE.AnimationClip('ResidualPower', 48, [])]}) };
   const controller = createDestroyedCapitalController({ loader, scene, player, assetPath: '/assets' });
   controller.setFireEnabled(false);
   const wreck = await controller.setActive(true); player.position.copy(wreck.group.position);

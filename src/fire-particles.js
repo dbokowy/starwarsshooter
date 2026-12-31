@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // effect; no per-frame geometries, images, lights, or external dependencies.
 export function createFireParticles({ count = 48, radius = 10, mode = 'burst', anchors = [new THREE.Vector3()], intensity = 1 } = {}) {
   if (!anchors.length || !['burst', 'persistent'].includes(mode)) throw new Error('Invalid fire emitter');
-  count = Math.max(1, Math.min(mode === 'persistent' ? 160 : 80, Math.floor(count)));
+  count = Math.max(1, Math.min(mode === 'persistent' ? 208 : 80, Math.floor(count)));
   const positions = new Float32Array(count * 3), sizes = new Float32Array(count), colors = new Float32Array(count * 4);
   const seeds = new Float32Array(count * 5), origins = new Float32Array(count * 3);
   let state = 0x7157badd;

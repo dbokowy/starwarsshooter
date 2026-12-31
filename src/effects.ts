@@ -23,6 +23,9 @@ export class EngineFlames {
   private readonly sparksPerFlame = 12;
   private readonly hotCoreColor = new THREE.Color(0x009cff);
   private readonly hotGlowColor = new THREE.Color(0xff7bcc);
+  private readonly damagedCoreColor = new THREE.Color(0xff2410);
+  private readonly damagedGlowColor = new THREE.Color(0xff1800);
+  private readonly normalSparkColor = new THREE.Color(0x7bd5ff);
 
   constructor(parent: THREE.Object3D, private readonly offsets: THREE.Vector3[]) {
     this.parent = parent;
@@ -96,7 +99,9 @@ export class EngineFlames {
     time: number,
     rollBend: number = 0,
     turnLean: number = 0,
-    verticalLean: number = 0
+    verticalLean: number = 0,
+    damagedEngine: number = -1,
+    damageIntensity: number = 0
   ): void {
     if (!this.flames.length) return;
 
@@ -107,6 +112,7 @@ export class EngineFlames {
     const rollStrength = Math.abs(rollBend);
 
     this.flames.forEach((flame, idx) => {
+      const fault = idx === damagedEngine ? THREE.MathUtils.clamp(damageIntensity, 0, 1) : 0;
       const offset = flame.userData.offset as THREE.Vector3;
       const sideSign = offset.x < 0 ? -1 : 1; // left negative, right positive
       const flicker = 1 + Math.sin(time * 1.8 + idx * 0.7) * 0.06 + Math.sin(time * 7.1 + idx * 1.3) * 0.018;
@@ -119,7 +125,7 @@ export class EngineFlames {
       const radiusScale = THREE.MathUtils.lerp(0.65, 1.6, flare) * flicker;
       flame.scale.set(
         flame.userData.baseRadius * radiusScale * radiusScaleBias,
-        flame.userData.baseLength * lengthScale,
+        flame.userData.baseLength * lengthScale * (1 - 0.3 * fault),
         flame.userData.baseRadius * radiusScale * radiusScaleBias
       );
 
@@ -140,6 +146,7 @@ export class EngineFlames {
           const baseColor = (child.userData.baseColor as THREE.Color) ?? material.color.clone();
           const hotColor = isCore ? this.hotCoreColor : this.hotGlowColor;
           material.color.lerpColors(baseColor, hotColor, boostHeat);
+          material.color.lerp(isCore ? this.damagedCoreColor : this.damagedGlowColor, fault);
         }
       });
 
@@ -157,6 +164,7 @@ export class EngineFlames {
         }
         attr.needsUpdate = true;
         const sm = sparks.material as THREE.PointsMaterial;
+        sm.color.copy(this.normalSparkColor).lerp(this.damagedCoreColor, fault);
         const sparkOpacity = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.18, 0.48, flare) * (1 + Math.sin(time * 9 + idx)), 0, 0.8);
         sm.opacity = sparkOpacity;
         sm.size = THREE.MathUtils.lerp(0.2, 0.42, flare);

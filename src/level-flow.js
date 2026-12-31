@@ -2,6 +2,20 @@
 export const FIRST_WAVE_DELAY_MS = 10000;
 export const ALLY_REINFORCEMENT_LEAD_MS = 7000;
 
+/** Use the wave that has actually spawned, not the next scheduled wave. */
+export function cruiserWaveUnlocked(level, activeWave) {
+  return level === 1 && activeWave >= 4;
+}
+
+export function deathStarWaveUnlocked(level, activeWave) {
+  return level === 2 && activeWave >= 3;
+}
+
+/** A defeat retries its map; starting again after victory begins a new campaign. */
+export function resultRetryLevel(level, isLoss) {
+  return isLoss && level === 2 ? 2 : 1;
+}
+
 export function reinforcementDelay(level, waveDelayMs) {
   return level === 2 ? Math.max(0, waveDelayMs - ALLY_REINFORCEMENT_LEAD_MS) : null;
 }

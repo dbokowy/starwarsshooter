@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { orientForward, steerForward } from './flight-steering.js';
-import { BACKGROUND_SPEED_MULTIPLIER, dogfightIntercept, rollDuringFlight } from './dogfight-maneuvers.js';
+import { BACKGROUND_SPEED_MULTIPLIER, BACKGROUND_FLIGHT_SPEED_MULTIPLIER, dogfightIntercept, rollDuringFlight } from './dogfight-maneuvers.js';
 import { createFighterTrails, DECORATIVE_RENDER_DISTANCE } from './fighter-trails.js';
 import { createDecorativeDogfightFire, replacementPosition } from './decorative-dogfight-fire.js';
-export { createCapitalFire } from './capital-fire.js';
+export { createCapitalFire, createCapitalHullExplosion } from './capital-fire.js';
 
 // Positions are in world coordinates relative to the starting flight view.
 export const LEVEL_TWO_CAPITAL_LAYOUT = {
@@ -228,21 +228,21 @@ export function createRebelCapitalShip(source, { position, size }) {
 
 export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, player = new THREE.Object3D(), camera = null, createEffects = () => null, onFighterDestroyed = () => {} }) {
   const group = new THREE.Group(); group.visible = false;
-  const perSide = mobile ? 2 : 3;
+  const perSide = 2;
   const fleets = [makeFleet(group, xwing, perSide, 20, true), makeFleet(group, tie, perSide, 13), makeFleet(group, frigate, LEVEL_TWO_CAPITAL_LAYOUT.frigates.length, 1, true)];
   improveCapitalReadability(fleets[2]);
   const fighters = Array.from({ length: perSide * 2 }, (_, i) => {
     const side = i < perSide ? 'rebel' : 'empire', lane = i % perSide;
     const root = new THREE.Object3D(); group.add(root);
-    const x = lane === 1 ? 105 : lane === 2 ? -160 : -95;
-    const y = lane === 1 ? -25 : lane === 2 ? 65 : 35;
-    const z = -190 - lane * 65;
-    const velocity = new THREE.Vector3(lane === 1 ? -145 : 145, lane === 2 ? -12 : 12, 75).normalize().multiplyScalar((side === 'rebel' ? 400 : 475) * BACKGROUND_SPEED_MULTIPLIER);
-    root.position.copy(player.position).add(new THREE.Vector3(x, y, z).multiplyScalar(2.2));
+    const x = lane === 1 ? 180 : -160;
+    const y = lane === 1 ? -25 : 35;
+    const z = -190 - lane * 100;
+    const velocity = new THREE.Vector3(lane === 1 ? -145 : 145, lane === 2 ? -12 : 12, 75).normalize().multiplyScalar((side === 'rebel' ? 400 : 475) * BACKGROUND_FLIGHT_SPEED_MULTIPLIER);
+    root.position.copy(player.position).add(new THREE.Vector3(x, y, z).multiplyScalar(1.35));
     if (side === 'empire') root.position.addScaledVector(velocity.clone().normalize(), -45);
     return {side, root, position:root.position, velocity, target:null, alive:true, respawnAt:0, nextDecision:0, waypoint:new THREE.Vector3()};
   });
-  const flightTrails = createFighterTrails({ fighters, group, camera, maxDistance: DECORATIVE_RENDER_DISTANCE });
+  const flightTrails = createFighterTrails({ fighters, group, camera, maxDistance: DECORATIVE_RENDER_DISTANCE, burstCooldown: 2.7 });
   const effectFrame = new THREE.Matrix4().makeScale(fleets[0].scale, fleets[0].scale, fleets[0].scale).multiply(fleets[0].origin);
   const effects = createEffects(fighters.slice(0, perSide).map(fighter => fighter.root), group, effectFrame);
   // The frigate's named front hull faces +Z; its engine glows face -Z.
@@ -285,10 +285,10 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
     for (const ship of capitalShips) ship.applyPose();
     fighters.forEach((fighter, index) => {
       const lane = index % perSide;
-      const x = lane === 1 ? 105 : lane === 2 ? -160 : -95;
-      const y = lane === 1 ? -25 : lane === 2 ? 65 : 35;
-      fighter.velocity.set(lane === 1 ? -145 : 145, lane === 2 ? -12 : 12, 75).normalize().multiplyScalar((fighter.side === 'rebel' ? 400 : 475) * BACKGROUND_SPEED_MULTIPLIER);
-      fighter.position.copy(player.position).add(new THREE.Vector3(x, y, -190 - lane * 65).multiplyScalar(2.2));
+      const x = lane === 1 ? 180 : -160;
+      const y = lane === 1 ? -25 : 35;
+      fighter.velocity.set(lane === 1 ? -145 : 145, lane === 2 ? -12 : 12, 75).normalize().multiplyScalar((fighter.side === 'rebel' ? 400 : 475) * BACKGROUND_FLIGHT_SPEED_MULTIPLIER);
+      fighter.position.copy(player.position).add(new THREE.Vector3(x, y, -190 - lane * 100).multiplyScalar(1.35));
       if (fighter.side === 'empire') fighter.position.addScaledVector(fighter.velocity.clone().normalize(), -45);
       aim.copy(fighter.position).add(fighter.velocity);
       look.lookAt(fighter.position, aim, worldUp);
@@ -315,7 +315,7 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
           replacementPosition(fighter.position, player, camera, i + side);
           const stationDistance = fighter.position.distanceTo(station);
           if (stationDistance < 4400) fighter.position.sub(station).normalize().multiplyScalar(4400).add(station);
-          fighter.velocity.subVectors(player.position, fighter.position).normalize().multiplyScalar((side ? 525 : 437.5) * BACKGROUND_SPEED_MULTIPLIER);
+          fighter.velocity.subVectors(player.position, fighter.position).normalize().multiplyScalar((side ? 525 : 437.5) * BACKGROUND_FLIGHT_SPEED_MULTIPLIER);
           orientForward(fighter.root.quaternion, fighter.velocity);
           fighter.nextDecision = 0;
         }
@@ -323,7 +323,7 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
         fighter.target = opponent.alive ? opponent : fighters.find(other => other.side !== fighter.side && other.alive) ?? null;
         if (fighter.alive && dt > 0) {
           relative.subVectors(fighter.position, player.position);
-          if (relative.lengthSq() > 1400 * 1400) {
+          if (relative.lengthSq() > 1100 * 1100) {
             steer.copy(relative).negate().normalize();
           } else if (side && fighter.target) {
             dogfightIntercept(aim, fighter.target, time, i);
@@ -349,7 +349,7 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
             steer.y += .25 * Math.sin(time * .51 + i);
             steer.normalize();
           }
-          steerForward(fighter.velocity, steer, (side ? 525 : 437.5) * BACKGROUND_SPEED_MULTIPLIER, side ? .65 : .42, dt);
+          steerForward(fighter.velocity, steer, (side ? 525 : 437.5) * BACKGROUND_FLIGHT_SPEED_MULTIPLIER, side ? .65 : .42, dt);
           fighter.position.addScaledVector(fighter.velocity, dt);
           orientForward(fighter.root.quaternion, fighter.velocity);
           if (!side) rollDuringFlight(fighter, time, dt, i);
@@ -373,7 +373,8 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
     effects?.update(fighters.slice(0, perSide).map(fighter => fighter.velocity.length()), time);
     for (let i = 0; i < shots.length; i++) {
       const shot = shots[i];
-      const rebel = fighters[i % perSide], tieFighter = fighters[perSide + (i % perSide)];
+      const lane = (i >> 1) % perSide;
+      const rebel = fighters[lane], tieFighter = fighters[perSide + lane];
       const from = i % 2 ? tieFighter : rebel;
       if (!fire.step(i, time, from, from.target, group.visible)) continue;
       shotDirection.copy(shot.direction);

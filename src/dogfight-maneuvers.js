@@ -2,7 +2,9 @@ import * as THREE from 'three';
 
 const up = new THREE.Vector3(0, 1, 0), forward = new THREE.Vector3(), lateral = new THREE.Vector3();
 const rollDuration = 10, rollPeriod = 24;
+// Preserve the shape and reach of existing maneuvers while reducing only flight speed.
 export const BACKGROUND_SPEED_MULTIPLIER = 1.5;
+export const BACKGROUND_FLIGHT_SPEED_MULTIPLIER = BACKGROUND_SPEED_MULTIPLIER * .65;
 
 // Spread rolls over time; the angular speed starts and ends at zero. Turning
 // around the local forward axis keeps the model aligned with its flight path.

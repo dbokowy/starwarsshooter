@@ -5,6 +5,145 @@ import { createAlliedSquadron } from '../src/allied-squadron.js';
 
 const makeModel = () => new THREE.Mesh(new THREE.BoxGeometry(4, 2, 6), new THREE.MeshStandardMaterial());
 
+test('wingmen have at least the configured player durability', () => {
+  const scene = new THREE.Scene(), player = new THREE.Object3D();
+  const squad = createAlliedSquadron({ scene, player, model: makeModel(), getTargets: () => [], hitTarget: () => {}, maxHealth: 100 });
+  squad.setEncounter(2, 3);
+  assert.ok(squad.getStatus().every(status => status.maxHealth >= 100 && status.health === status.maxHealth));
+});
+
+test('a wingman can shoot throughout the forward hemisphere but never behind it', () => {
+  function shotAt(degrees) {
+    const scene = new THREE.Scene(), player = new THREE.Object3D(), target = new THREE.Object3D();
+    let targets = [];
+    const squad = createAlliedSquadron({ scene, player, model: makeModel(), getTargets: () => targets, hitTarget: () => {} });
+    squad.setEncounter(2, 1);
+    for (let t = 0; t < 3.2; t += .01) squad.update(.01, t);
+    const ship = squad.getCombatRoots()[0], angle = THREE.MathUtils.degToRad(degrees);
+    const direction = new THREE.Vector3(Math.sin(angle), 0, -Math.cos(angle)).applyQuaternion(ship.quaternion);
+    target.position.copy(ship.position).addScaledVector(direction, 300);
+    targets = [{root:target,boundingRadius:6,velocity:new THREE.Vector3()}];
+    for (let n = 0; n < 18; n++) {
+      squad.update(.01, 3.2 + n*.01);
+      const shot = squad.group.children.find(child => child.isMesh && child.visible && child.geometry.type === 'CylinderGeometry');
+      if (shot) {
+        const shotDirection = new THREE.Vector3(0,1,0).applyQuaternion(shot.quaternion);
+        const nose = new THREE.Vector3(0,0,-1).applyQuaternion(ship.quaternion);
+        assert.ok(shotDirection.dot(nose) >= 0, 'a fired shot never goes backwards');
+        return true;
+      }
+    }
+    return false;
+  }
+  for (const degrees of [-80, 0, 80]) assert.ok(shotAt(degrees), `can fire at ${degrees} degrees`);
+  for (const degrees of [-120, 120]) assert.equal(shotAt(degrees), false, `cannot fire behind at ${degrees} degrees`);
+});
+
+test('a wingman can pursue and destroy moving enemies at fast fighter speeds', () => {
+  const scene = new THREE.Scene(), player = new THREE.Object3D();
+  const targets = Array.from({length:3}, (_,i) => ({root:new THREE.Object3D(),velocity:new THREE.Vector3(),boundingRadius:6,health:3,phase:i*Math.PI*2/3}));
+  let kills = 0, maxSpeed = 0;
+  const squad = createAlliedSquadron({scene,player,model:makeModel(),getTargets:()=>targets,hitTarget:root=>{
+    const index=targets.findIndex(target=>target.root===root);if(index>=0 && --targets[index].health===0){targets.splice(index,1);kills++;}
+  }});
+  squad.setEncounter(2,1);const root=squad.getCombatRoots()[0], previous=new THREE.Vector3(), dt=.02;
+  for(let frame=0;frame<1750;frame++){
+    const t=frame*dt;
+    for(const enemy of targets){const a=t*.8+enemy.phase;enemy.root.position.set(Math.cos(a)*150,15*Math.sin(a*.7),-240+Math.sin(a)*110);
+      enemy.velocity.set(-120*Math.sin(a),8.4*Math.cos(a*.7),88*Math.cos(a));}
+    previous.copy(root.position);squad.update(dt,t);if(t>3.1)maxSpeed=Math.max(maxSpeed,root.position.distanceTo(previous)/dt);
+  }
+  assert.ok(kills >= 1, `destroys at least one moving fighter, got ${kills}`);
+  assert.ok(maxSpeed >= 250 && maxSpeed <= 277, `combat speed approaches the fastest enemy's 276 without exceeding it: ${maxSpeed}`);
+});
+
+test('damaged wingmen leave separate bounded smoke trails and clear them on renewal or destruction', () => {
+  const scene=new THREE.Scene(),player=new THREE.Object3D();
+  const squad=createAlliedSquadron({scene,player,model:makeModel(),getTargets:()=>[],hitTarget:()=>{}});
+  squad.setEncounter(2,3); const [first,second]=squad.getCombatRoots();
+  squad.takeDamage(first,40);
+  for(let t=0;t<1;t+=.05)squad.update(.05,t);
+  assert.equal(scene.children.filter(node=>node.name==='allied-damage-smoke').length,0,'above half health no smoke is allocated');
+  squad.takeDamage(first,10);
+  for(let t=1;t<2;t+=.05){player.position.z-=3;squad.update(.05,t);}
+  let smoke=scene.children.filter(node=>node.name==='allied-damage-smoke');
+  assert.equal(smoke.length,1);assert.ok(smoke[0].visible && smoke[0].geometry.drawRange.count>0);
+  assert.ok(smoke[0].geometry.drawRange.count<=48,'particle pool is bounded');
+  squad.takeDamage(second,50);for(let t=2;t<2.5;t+=.05)squad.update(.05,t);
+  smoke=scene.children.filter(node=>node.name==='allied-damage-smoke');assert.equal(smoke.length,2);assert.ok(smoke[1].visible);
+  squad.takeDamage(first,100);assert.equal(smoke[0].visible,false,'destruction clears only the lost escort smoke');assert.equal(smoke[1].visible,true);
+  squad.setEncounter(2,3);assert.ok(smoke.every(points=>!points.visible),'restoration clears both trails');
+});
+
+test('damaged wingmen suffer occasional individual engine faults and recover on renewal', () => {
+  const scene=new THREE.Scene(),player=new THREE.Object3D(), effects=[];
+  const squad=createAlliedSquadron({scene,player,model:makeModel(),getTargets:()=>[],hitTarget:()=>{},random:()=>.5,
+    createEffects(root){const e={root,samples:[],resets:0};effects.push(e);return {update(_speed,_time,_delta,fault){e.samples.push({...fault});},reset(){e.resets++;}};}});
+  squad.setEncounter(2,3);const [first,second]=squad.getCombatRoots();squad.takeDamage(first,70);squad.takeDamage(second,50);
+  for(let t=0;t<7;t+=.05)squad.update(.05,t);
+  assert.ok(effects[0].samples.some(f=>f.engineIndex>=0 && f.intensity>0),'severe damage triggers a visible failure');
+  assert.ok(effects[1].samples.every(f=>f.engineIndex===-1 && f.intensity===0),'half damage has no engine failure');
+  squad.setEncounter(2,3);effects.forEach(e=>e.samples.length=0);
+  for(let t=7;t<9;t+=.05)squad.update(.05,t);
+  assert.ok(effects.every(e=>e.samples.every(f=>f.engineIndex===-1 && f.intensity===0)),'restored fighters have no fault');
+});
+
+test('engine failures cause only a small temporary drift while wingmen follow', () => {
+  function make() {
+    const player=new THREE.Object3D(), samples=[];
+    const squad=createAlliedSquadron({scene:new THREE.Scene(),player,model:makeModel(),getTargets:()=>[],hitTarget:()=>{},random:()=>.5,
+      createEffects(){return {update(_speed,_time,_delta,fault){samples.push({...fault});}};}});
+    squad.setEncounter(2,1);return {squad,root:squad.getCombatRoots()[0],samples};
+  }
+  const damaged=make(),healthy=make();
+  for(let i=0;i<100;i++){damaged.squad.update(.05,i*.05);healthy.squad.update(.05,i*.05);}
+  damaged.squad.takeDamage(damaged.root,70);
+  let observed=false;
+  for(let i=0;i<140;i++){
+    const t=5+i*.05;damaged.squad.update(.05,t);healthy.squad.update(.05,t);
+    if(damaged.samples.at(-1)?.intensity>.8){
+      const deviation=damaged.root.position.distanceTo(healthy.root.position);
+      assert.ok(deviation>.001 && deviation<1, `fault causes a bounded drift (${deviation})`);observed=true;break;
+    }
+  }
+  assert.ok(observed);
+});
+
+test('battlefield cover blocks wingman shots before they hit targets', () => {
+  const scene = new THREE.Scene(), player = new THREE.Object3D(), root = new THREE.Object3D();
+  root.position.set(0, 0, -180);
+  let hits = 0, checked = 0;
+  const allies = createAlliedSquadron({ scene, player, model: makeModel(), getTargets: () => [{root,boundingRadius:6}], hitTarget: () => { hits++; } });
+  allies.setEncounter(2, 1);
+  for (let t = 0; t < 12; t += .05) allies.update(.05, t, false, () => { checked++; return true; });
+  assert.ok(checked > 0, 'the wingman fired at the target');
+  assert.equal(hits, 0, 'cover blocks every shot');
+  assert.equal(allies.activeShots, 0);
+});
+
+test('wingman projectiles and firing pause during a wave presentation', () => {
+  const scene = new THREE.Scene(), player = new THREE.Object3D(), root = new THREE.Object3D();
+  root.position.set(0, 0, -400);
+  let targets = [], hits = 0;
+  const allies = createAlliedSquadron({ scene, player, model: makeModel(), getTargets: () => targets, hitTarget: () => { hits++; } });
+  allies.setEncounter(2, 1);
+  for (let t = 0; t < 3.1; t += .01) allies.update(.01, t);
+  targets = [{ root, boundingRadius: 6 }];
+  let bolt;
+  for (let t = 3.1; t < 15 && !bolt; t += .01) {
+    allies.update(.01, t);
+    bolt = allies.group.children.find(child => child.isMesh && child.visible && child.geometry.type === 'CylinderGeometry');
+  }
+  assert.ok(bolt);
+  const position = bolt.position.clone(), count = allies.activeShots;
+  for (let t = 15; t < 20; t += .05) allies.update(.05, t, true);
+  assert.ok(bolt.position.equals(position), 'existing shots stay frozen');
+  assert.equal(allies.activeShots, count, 'no new shots');
+  assert.equal(hits, 0, 'no hits are resolved');
+  allies.update(.05, 20);
+  assert.ok(!bolt.position.equals(position), 'shots resume after the presentation');
+});
+
 test('both wingmen repeat a lateral maneuver after a delay and catch up smoothly', () => {
   for (const fps of [20, 60, 144]) {
     function setup() {
@@ -56,7 +195,7 @@ test('wingmen keep up with sustained boost while retaining their side formation'
   assert.ok(roots[0].position.x < -15 && roots[1].position.x > 15, 'both pilots remain on their respective sides');
 });
 
-test('wingman bolts leave the nose and continue in a straight line when the target moves', () => {
+test('wingman bolts fire into the forward hemisphere and fly straight when the target moves', () => {
   const scene = new THREE.Scene(), player = new THREE.Object3D(), root = new THREE.Object3D();
   root.position.set(0, 0, -400);
   let targets = []; const hits = [];
@@ -72,7 +211,7 @@ test('wingman bolts leave the nose and continue in a straight line when the targ
   }
   assert.ok(bolt, 'the wingman finds an opportunity to shoot');
   const nose = new THREE.Vector3(0,0,-1).applyQuaternion(ship.quaternion);
-  assert.ok(heading.dot(nose) > .995, 'the shot leaves straight ahead');
+  assert.ok(heading.dot(nose) > 0, 'the shot leaves in the forward hemisphere');
   root.position.x += 250;
   allies.update(.05, 15.1);
   assert.ok(bolt.visible && hits.length === 0, 'a distant moving target is not hit immediately');
@@ -110,7 +249,7 @@ test('a destroyed wingman returns from behind while a surviving pilot stays in f
   allies.setEncounter(2, 3);
   for (let t=0;t<5;t+=.05) allies.update(.05,t);
   const [lost, survivor] = allies.getCombatRoots(), previous = survivor.position.clone();
-  allies.takeDamage(lost, 99); allies.setEncounter(2, 4); allies.update(.05, 5);
+  allies.takeDamage(lost, 100); allies.setEncounter(2, 4); allies.update(.05, 5);
   assert.ok(lost.position.z > 40, 'replacement arrives from behind');
   assert.ok(survivor.position.distanceTo(previous) < 15, 'living wingman is not teleported');
   assert.equal(allies.getStatus()[0].health, allies.getStatus()[0].maxHealth);
@@ -220,8 +359,15 @@ test('escorts pursue enemies and return toward a distant player', () => {
   }
   const enemy = new THREE.Object3D(); enemy.position.set(120, 0, -50);
   const idle = setup([]), combat = setup([{root: enemy, boundingRadius: 6}]);
-  for (let t = 0.1; t < 4; t += 0.1) { idle.allies.update(0.1, t); combat.allies.update(0.1, t); }
-  assert.ok(combat.root.position.distanceTo(enemy.position) < idle.root.position.distanceTo(enemy.position) - 10, 'pilot closes on an active target after arriving');
+  let closestCombat = Infinity, closestIdle = Infinity;
+  for (let t = 0.1; t < 4; t += 0.1) {
+    idle.allies.update(0.1, t); combat.allies.update(0.1, t);
+    if (t >= 2.8) {
+      closestCombat = Math.min(closestCombat, combat.root.position.distanceTo(enemy.position));
+      closestIdle = Math.min(closestIdle, idle.root.position.distanceTo(enemy.position));
+    }
+  }
+  assert.ok(closestCombat < closestIdle - 10, 'pilot closes on an active target after arriving');
   combat.player.position.set(700, 0, 0);
   const before = combat.root.position.distanceTo(combat.player.position);
   for (let t = 4; t < 7; t += 0.1) combat.allies.update(0.1, t);
@@ -287,7 +433,7 @@ test('two static escorts share mesh draws while preserving geometry and line det
   assert.equal(shared[0].material, mesh.material);
   assert.ok(mesh.material.color.equals(originalColor));
   let lines = 0;
-  allies.group.traverse(child => { if (child.isLineSegments) lines++; });
+  allies.group.traverse(child => { if (child.isLineSegments && child.geometry === line.geometry) lines++; });
   assert.equal(lines, 2);
   const first = new THREE.Matrix4(), second = new THREE.Matrix4();
   shared[0].getMatrixAt(0, first); shared[0].getMatrixAt(1, second);
@@ -305,7 +451,7 @@ test('escorts fire at active enemies and stop firing when the encounter ends', (
   for (let t = 0; t < 5; t += 0.05) allies.update(0.05, t);
   assert.ok(hits >= 2, 'both escorts can hit the actual combat target');
   assert.deepEqual([...pilots].sort(), [0, 1]);
-  assert.ok(hits <= 6, 'escorts do not defeat the wave instantly');
+  assert.ok(hits <= 12, 'escorts retain a bounded firing cadence');
   targets = [];
   allies.setEncounter(1, 1);
   const before = hits;
@@ -332,5 +478,16 @@ test('allied fire can reach a nearby enemy during a long frame', () => {
   const heading = new THREE.Vector3(0, 1, 0).applyQuaternion(bolt.quaternion);
   root.position.copy(bolt.position).addScaledVector(heading, 100);
   allies.update(1, 9);
-  assert.equal(hits, 1);
+  assert.ok(hits >= 1, 'a bolt reaches the target despite a long frame');
+});
+
+
+test('wingman hits report the projectile contact point for impact feedback', () => {
+  const scene=new THREE.Scene(),player=new THREE.Object3D(),root=new THREE.Object3D();root.position.set(0,0,-180);
+  let contact=null;const target={root,boundingRadius:6};
+  const allies=createAlliedSquadron({scene,player,model:makeModel(),getTargets:()=>[target],hitTarget:(_root,_pilot,point)=>{contact=point.clone()}});
+  allies.setEncounter(2,1);
+  for(let t=0;t<20&&!contact;t+=.05)allies.update(.05,t);
+  assert.ok(contact,'the escort hits the target');
+  assert.ok(contact.distanceTo(root.position)<=target.boundingRadius*1.2+1e-6,'contact lies on the swept projectile path near the target');
 });

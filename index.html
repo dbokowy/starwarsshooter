@@ -8,14 +8,19 @@
 </head>
 <body>
   <div id="crosshair"></div>
-  <div id="enemy-icons" class="enemy-icons">
+  <div id="cruiser-warning" class="cruiser-warning" role="status" aria-live="polite" hidden>UWAGA: OSTRZA&#321; KR&#260;&#379;OWNIKA</div>
+  <div id="enemy-icons" class="enemy-icons" role="group" aria-label="Przeciwnicy">
+    <span class="team-label">WROGOWIE</span>
     <div id="enemy-icons-list" class="enemy-icons-list"></div>
+    <div class="status-key"><span><b>K</b> kadłub</span><span class="shield-key"><b>T</b> tarcza</span></div>
   </div>
   <div id="ally-icons" class="ally-icons" role="group" aria-label="Skrzydłowi" hidden>
+    <span class="team-label">SKRZYDŁOWI</span>
     <div class="ally-icons-list">
       <div class="ally-slot" role="img" hidden><span class="ally-number" aria-hidden="true">1</span><span class="ally-icon" aria-hidden="true"></span><span class="ally-health" aria-hidden="true"><span class="ally-health-fill"></span></span></div>
       <div class="ally-slot" role="img" hidden><span class="ally-number" aria-hidden="true">2</span><span class="ally-icon" aria-hidden="true"></span><span class="ally-health" aria-hidden="true"><span class="ally-health-fill"></span></span></div>
     </div>
+    <div class="status-key"><span><b>W</b> wytrzymałość</span></div>
   </div>
   <div id="ally-directions" aria-hidden="true">
     <div class="ally-direction" hidden><svg class="ally-direction-arrow" viewBox="0 0 24 24"><path d="M4 15 12 7l8 8"/></svg><span>1</span></div>
@@ -43,8 +48,8 @@
   <div id="hud">
     <div class="bar bar-shield">
       <div class="bar-head">
-        <span class="label">Tarcze</span>
-        <span class="sub">Deflektory</span>
+        <span class="label">Wytrzymałość</span>
+        <span class="sub">Osłona / kadłub</span>
       </div>
       <div class="bar-track">
         <div id="health-bar" class="bar-fill"></div>
@@ -61,7 +66,28 @@
       </div>
     </div>
   </div>
+  <div id="settings-modal" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+    <div class="settings-card">
+      <header class="settings-header"><div><span class="settings-kicker">POK&#321;ADOWY PANEL</span><h2 id="settings-title">Ustawienia</h2><p>Gra jest wstrzymana</p></div><button id="settings-close" class="settings-close" aria-label="Zamknij ustawienia">&times;</button></header>
+      <div class="settings-scroll">
+        <section><h3>D&#378;wi&#281;k</h3>
+          <label class="settings-range">Muzyka <output id="setting-music-value"></output><input id="setting-music" type="range" min="0" max="100" step="1"></label>
+          <label class="settings-check"><input id="setting-mute" type="checkbox"> Wycisz muzyk&#281;</label>
+          <label class="settings-range">Efekty <output id="setting-sfx-value"></output><input id="setting-sfx" type="range" min="0" max="100" step="1"></label>
+        </section>
+        <section><h3>Obraz i rozgrywka</h3>
+          <label class="settings-range">Jasno&#347;&#263; ekranu <output id="setting-brightness-value"></output><input id="setting-brightness" type="range" min="50" max="150" step="5"></label>
+          <label class="settings-range">Jasno&#347;&#263; o&#347;wietlenia <output id="setting-lighting-value"></output><input id="setting-lighting" type="range" min="40" max="160" step="5"></label>
+          <label class="settings-select">Poziom trudno&#347;ci<select id="setting-difficulty"><option value="easy">&#321;atwy</option><option value="normal">Normalny</option><option value="hard">Trudny</option></select></label>
+          <p class="settings-hint">Trudniejszy poziom zwi&#281;ksza celno&#347;&#263; przeciwnik&#243;w.</p>
+        </section>
+        <section class="settings-keys-section"><h3>Przypisanie klawiszy</h3><p class="settings-hint">Kliknij akcj&#281;, a nast&#281;pnie naci&#347;nij klawisz. Escape anuluje wyb&#243;r. Myszk&#261; nadal mo&#380;na strzela&#263;.</p><div id="settings-bindings" class="settings-bindings"></div><output id="settings-binding-status" class="settings-hint" aria-live="polite"></output></section>
+      </div>
+      <footer class="settings-footer"><button id="settings-reset" class="toggle-btn">Przywr&#243;&#263; domy&#347;lne</button><button id="settings-done" class="settings-done">Wr&#243;&#263; do gry</button></footer>
+    </div>
+  </div>
   <div id="fullscreen-button-wrapper">
+    <button id="settings-open" class="settings-open" aria-label="Ustawienia (Escape)" title="Ustawienia (Escape)">&#9881;</button>
     <button id="fullscreen-btn" class="icon-btn fullscreen-btn icon-fullscreen" aria-label="PeĹ‚ny ekran">
       <span class="sr-only">Pelny ekran</span>
     </button>
@@ -70,6 +96,7 @@
     <div class="debug-heading"><strong>DEBUG</strong><span>Ukryj: T</span></div>
     <div class="debug-group" aria-label="Ogolne">
     <button id="toggle-immortal" class="toggle-btn">Niesmiertelnosc: OFF</button>
+    <button id="toggle-free-flight" class="toggle-btn" aria-pressed="false">Swobodny lot: OFF</button>
     <button id="toggle-enemy-fire" class="toggle-btn">Ogien Wrogow: ON</button>
     <button id="trigger-enemy-explosion" class="toggle-btn">Eksplozja Wroga</button>
     <button id="toggle-asteroid-highlight" class="toggle-btn">Podswietl asteroidy: OFF</button>
@@ -111,12 +138,12 @@
     <div class="controls-card">
       <h2>Sterowanie</h2>
       <ul class="desktop-controls">
-        <li><strong>W / S</strong> - pochylenie gora/dol</li>
-        <li><strong>A / D</strong> - obrot w lewo/prawo</li>
-        <li><strong>Shift</strong> - przyspieszenie (kliknij dwukrotnie - boost)</li>
+        <li><strong id="help-pitch">W / S</strong> - pochylenie gora/dol</li>
+        <li><strong id="help-yaw">A / D</strong> - obrot w lewo/prawo</li>
+        <li><strong id="help-boost">Shift</strong> - przyspieszenie (kliknij dwukrotnie - boost)</li>
         <li><strong>LPM</strong> - strzal</li>
         <li><strong>PPM</strong> - spojrzenie za X-winga (przytrzymaj)</li>
-        <li><strong>Q / E</strong> - beczka w lewo / prawo</li>
+        <li><strong id="help-roll">Q / E</strong> - beczka w lewo / prawo</li>
       </ul>
       <ul class="mobile-controls">
         <li><strong>Lewy drazek</strong> - sterowanie</li>
@@ -133,15 +160,26 @@
       <div id="death-star-credit" class="death-star-credit"><details open><summary>Autorzy modeli i licencje</summary><div class="credit-content">Model: <a href="https://sketchfab.com/3d-models/death-star-star-wars-3d5f01485e9e4e8b9d995d7764341afe" target="_blank" rel="noopener noreferrer">SebastianSosnowski</a> / <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-ND 4.0</a><span id="level-two-destroyer-credit" hidden> | Niszczyciel: <a href="https://sketchfab.com/3d-models/low-poly-imperial-star-destroyer-224ad417d1e246019fe35966a72e5125" target="_blank" rel="noopener noreferrer">Digital Sock</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="level-two-alternate-credit" hidden> | Niszczyciel z pierwszej planszy: <a href="https://sketchfab.com/3d-models/destructor-pesado-imperial-isd-1-9f33995184d44b23a9e954482d277b40" target="_blank" rel="noopener noreferrer">doclusifer2</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="battle-credit" hidden> | Fregata: <a href="https://sketchfab.com/3d-models/assault-frigate-model-3602f36759714da29d3a21d760aeaabc" target="_blank" rel="noopener noreferrer">flannelandfilm</a>; X-wing: <a href="https://sketchfab.com/3d-models/x-wing-starfighter-t-65c-a2-2397144aa2314e8fb03bf131d8f56af4" target="_blank" rel="noopener noreferrer">Alana G</a>; TIE/ln: <a href="https://sketchfab.com/3d-models/star-wars-tieln-fighter-79d9403f15334c129ea5454daffe6b5c" target="_blank" rel="noopener noreferrer">Daniel</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="venator-credit" hidden> | Venator: <a href="https://sketchfab.com/3d-models/venator-class-star-destroyer-5c2d88be90384395a2b4c23c7203e7d6" target="_blank" rel="noopener noreferrer">A308 Digital</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span> | Mglawica: <a href="https://sketchfab.com/3d-models/space-nebula-hdri-panorama-360-skydome-255203215c394bdb947c718b46515120" target="_blank" rel="noopener noreferrer">Aliaksandr.melas</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> (zmieniono sposob wyswietlania w grze) | Prom Lambda: <a href="https://sketchfab.com/3d-models/imperial-lambda-class-shuttle-ecd88edc4e5f42cc977c265316ed7015" target="_blank" rel="noopener noreferrer">StarWars-Universe</a> / <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a> (skala i o?wietlenie w grze)<span id="a-wing-credit" hidden> | A-wing: <a href="https://sketchfab.com/3d-models/a-wing-b13126de57c44f5388e80b411f47078e" target="_blank" rel="noopener noreferrer">StarWars-Universe / Andr&eacute; M&uuml;ller</a> / <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></span></div></details></div>
       <div class="inline-buttons result-buttons">
         <button id="result-retry" class="mobile-btn primary result-retry-btn">Zagraj ponownie</button>
+        <button id="result-campaign" class="mobile-btn primary" hidden>Zagraj od nowa kampanię</button>
       </div>
     </div>
   </div>
   <div id="loading">
     <div class="loading-inner">
       <div class="loading-logo"></div>
-      <div class="loading-text">Ladowanie...</div>
+      <div class="loading-text" role="status" aria-live="polite">Ladowanie...</div>
       <div class="loading-bar">
         <div class="loading-bar-fill"></div>
+      </div>
+      <div id="level-two-loading-hints" class="loading-level-tips" hidden>
+        <div class="loading-level-tips-title">Wskazówki</div>
+        <p>W ostatniej fali pojawi się prom Lambda. Ma wytrzymalszy kadłub i silniejsze działa niż zwykłe myśliwce TIE.</p>
+        <p>Masz trudności z wrogami? Schowaj się wśród konstrukcji wraku i manewruj między szczątkami, by zgubić pościg. Wrogowie też mogą rozbić się o przeszkody — uważaj na kolizje.</p>
+        <p>Ciężkie działa krążowników niszczą myśliwce i mniejsze przeszkody jednym trafieniem. Uważaj także na ogień sojuszników.</p>
+      </div>
+      <div class="loading-actions" hidden>
+        <button id="loading-retry" type="button">Spróbuj ponownie</button>
+        <button id="loading-back" type="button">Wróć do poziomu 1</button>
       </div>
     </div>
     <div class="loading-tip"></div>

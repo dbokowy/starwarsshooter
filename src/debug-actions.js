@@ -6,7 +6,7 @@ export function createDebugActions({ player, maxHealth, getLevel, getWave, getAl
     damageAlly() {
       const allies = getAllies(), root = allies?.getCombatRoots()[0];
       if (getLevel() !== 2 || !root) return false;
-      return !!allies.takeDamage(root, 3);
+      return !!allies.takeDamage(root, maxHealth * .25);
     },
     renewAllies() {
       const allies = getAllies();

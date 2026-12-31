@@ -4,6 +4,20 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { bindOriginalMaterials, createBattleTracers } from '../src/death-star-original.js';
+import * as originalStation from '../src/death-star-original.js';
+
+test('the original station is lowered by half its actual scaled height', () => {
+  assert.equal(typeof originalStation.placeDeathStarBackdrop, 'function');
+  const b = readFileSync('public/assets/death-star-original/source/DeathStar.fbx');
+  const model = new FBXLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '');
+  const bounds = new THREE.Box3().setFromObject(model), size = bounds.getSize(new THREE.Vector3());
+  model.position.sub(bounds.getCenter(new THREE.Vector3()));
+  const star = new THREE.Group(); star.add(model); star.scale.setScalar(8000 / Math.max(size.x,size.y,size.z));
+  originalStation.placeDeathStarBackdrop(star, size, 4000);
+  const height = new THREE.Box3().setFromObject(star).getSize(new THREE.Vector3()).y;
+  assert.ok(Math.abs(star.position.y - (-1800 + height * 0.5)) < 1e-6);
+  assert.equal(star.position.x, 0); assert.equal(star.position.z, -8500);
+});
 
 test('original FBX uses its matching original hull and dish textures without changing geometry', () => {
   const b = readFileSync('public/assets/death-star-original/source/DeathStar.fbx');

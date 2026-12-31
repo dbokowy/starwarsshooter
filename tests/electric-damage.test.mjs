@@ -32,6 +32,28 @@ test('damaged escorts show arcs independently and clear them on renewal or destr
   assert.equal(first.getObjectByName('electrical-arcs')?.visible, false);
 });
 
+test('both wingmen use the player-style spatial arcs and retain damage-dependent intensity', () => {
+  const scene = new THREE.Scene(), player = new THREE.Object3D();
+  const model = new THREE.Mesh(new THREE.BoxGeometry(4, 2, 6), new THREE.MeshBasicMaterial());
+  const squad = createAlliedSquadron({ scene, player, model, getTargets: () => [], hitTarget: () => {} });
+  squad.setEncounter(2, 3);
+  const reference = createElectricDamage({ root: new THREE.Object3D(), size: 8, spatial: true });
+  reference.setDamaged(true);
+  for (const root of squad.getCombatRoots()) {
+    squad.takeDamage(root, 1);
+    const effect = root.getObjectByName('electrical-arcs');
+    const lowCount = effect.geometry.drawRange.count, lowSeverity = effect.userData.electricSeverity;
+    squad.takeDamage(root, 70);
+    const position = effect.geometry.getAttribute('position');
+    assert.deepEqual(position.array, reference.mesh.geometry.getAttribute('position').array);
+    const direction = base => new THREE.Vector3().fromBufferAttribute(position, base + 32).sub(new THREE.Vector3().fromBufferAttribute(position, base)).normalize();
+    const a=direction(0), b=direction(72), c=direction(144);
+    assert.ok(Math.abs(a.dot(new THREE.Vector3().crossVectors(b,c))) > .1, 'arcs extend in multiple spatial directions');
+    assert.ok(effect.geometry.drawRange.count > lowCount && effect.userData.electricSeverity > lowSeverity);
+  }
+  reference.dispose();
+});
+
 test('player and enemy damage activates electrical arcs and clears them on heal or destruction', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
   try {
@@ -88,8 +110,28 @@ test('the stationary wreck receives one bounded electrical draw', async () => {
   const arcs = wreck.group.getObjectByName('electrical-arcs');
   assert.ok(arcs?.isMesh && arcs.visible);
   assert.equal(arcs.userData.electricSeverity, 1, 'the wreck keeps its full-strength bursts');
-  assert.ok(arcs.geometry.attributes.position.count > 800 && arcs.geometry.attributes.position.count <= 1200, 'extra short circuits remain in one bounded draw');
-  assert.equal(wreck.group.userData.playerCollision, false);
+  assert.equal(arcs.geometry.attributes.position.count, 18 * 72, '30% more surface locations still share one bounded draw');
+  assert.equal(wreck.group.userData.playerCollision, true);
+});
+
+test('wreck arcs use independent rates and phases while fighter timing stays unchanged', async () => {
+  const { createDestroyedCapitalWreck } = await import('../src/destroyed-capital.js');
+  const source = new THREE.Group(); source.add(new THREE.Mesh(new THREE.BoxGeometry(8,3,5), new THREE.MeshBasicMaterial()));
+  const wreck = createDestroyedCapitalWreck({ source });
+  const arcs = wreck.group.getObjectByName('electrical-arcs');
+  const rates = arcs.geometry.getAttribute('timingRate'), phases = arcs.geometry.getAttribute('timingPhase');
+  assert.ok(rates && phases, 'each arc stores its own rate and phase');
+  const distinctRates = new Set(), distinctPhases = new Set();
+  for (let i = 0; i < rates.count; i += 36) {
+    distinctRates.add(rates.getX(i)); distinctPhases.add(phases.getX(i));
+    for (let j = 1; j < 36; j++) assert.equal(rates.getX(i+j), rates.getX(i), 'segments of one arc move together');
+  }
+  assert.equal(distinctRates.size, rates.count / 36); assert.equal(distinctPhases.size, phases.count / 36);
+  const renderer = { getDrawingBufferSize(v) { v.set(1280,720); } };
+  arcs.onBeforeRender(renderer); assert.equal(arcs.material.uniforms.independentTiming.value, 1);
+  const fighter = createElectricDamage({ root: new THREE.Group() }); fighter.setDamaged(true);
+  fighter.mesh.onBeforeRender(renderer); assert.equal(arcs.material.uniforms.independentTiming.value, 0, 'shared material restores default timing for ships');
+  fighter.dispose();
 });
 
 test('electric bursts become more frequent with damage and remain independent per ship', () => {

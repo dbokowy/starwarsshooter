@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { orientForward, steerForward } from './flight-steering.js';
 import { createElectricDamage } from './electric-damage.js';
+import { createEngineMalfunction } from './player-engine-malfunction.js';
+import { createPlayerDamageVisuals } from './player-damage-visuals.js';
+import { createFactionOutline, updateFactionOutline, createStatusMark } from './ship-identification.js';
 
 // Small, independent combat escorts; their shots only consider the active enemy squadron.
-export function createAlliedSquadron({ scene, player, model, getTargets, hitTarget, createEffects = () => null, camera = null, onStatusChange = () => {}, onDestroyed = () => {} }) {
+export function createAlliedSquadron({ scene, player, model, getTargets, hitTarget, createEffects = () => null, camera = null, onStatusChange = () => {}, onDestroyed = () => {}, random = Math.random, maxHealth = 100 }) {
   const group = new THREE.Group();
   group.name = 'allied-escorts';
   scene.add(group);
-  const maxHealth = 12, barWidth = 10;
+  const barWidth = 10;
   const barBackground = new THREE.PlaneGeometry(barWidth + 1, 1.1), barGeometry = new THREE.PlaneGeometry(barWidth, .7);
   const barBackgroundMaterial = new THREE.MeshBasicMaterial({ color: 0x0a1b2c, transparent: true, opacity: .8, depthWrite: false, fog: false });
   const barMaterial = new THREE.MeshBasicMaterial({ color: 0x5ecbff, transparent: true, opacity: .95, depthWrite: false, fog: false });
@@ -19,10 +22,13 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
     const background = new THREE.Mesh(barBackground, barBackgroundMaterial);
     const fill = new THREE.Mesh(barGeometry, barMaterial); fill.name = 'allied-health-fill'; fill.position.z = .02;
     bar.add(background, fill); root.add(bar);
+    const mark = createStatusMark('W', 'ally'); mark.position.x = -barWidth / 2 - 1.1; bar.add(mark);
+    const outline = createFactionOutline('ally', 13); root.add(outline);
     return { root, nextFire: 0.8 + index * 0.9, initialized: false, velocity: new THREE.Vector3(),
       waypoint: new THREE.Vector3(), nextDecision: 0, targetRoot: null, returning: false, bank: 0,
       arrivalStart: new THREE.Vector3(), arrivalProgress: 0,
-      health: maxHealth, alive: true, bar, fill, effects: createEffects(root), electric: createElectricDamage({ root, size: 8 }) };
+      health: maxHealth, alive: true, bar, fill, outline, effects: createEffects(root), electric: createElectricDamage({ root, size: 8, spatial: true }),
+      engineFault: createEngineMalfunction(4, random, 1.5), damageVisuals: null };
   });
   const template = model.clone(true);
   template.updateMatrixWorld(true);
@@ -82,14 +88,14 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
     group.add(mesh);
     return { mesh, target: null, life: 0, owner: -1, velocity: new THREE.Vector3() };
   });
-  const offset = new THREE.Vector3(), direction = new THREE.Vector3();
+  const offset = new THREE.Vector3(), direction = new THREE.Vector3(), faultRight = new THREE.Vector3();
   const threatOffset = new THREE.Vector3(), travel = new THREE.Vector3(), tangent = new THREE.Vector3();
   const bankRotation = new THREE.Quaternion();
   const forward = new THREE.Vector3(0, 0, -1), zAxis = new THREE.Vector3(0, 0, 1);
   const instanceMatrix = new THREE.Matrix4();
   const shotAxis = new THREE.Vector3(0, 1, 0);
   const shotForward = new THREE.Vector3(), shotPrevious = new THREE.Vector3(), shotClosest = new THREE.Vector3();
-  const aimPoint = new THREE.Vector3();
+  const aimPoint = new THREE.Vector3(), aimDelta = new THREE.Vector3(), chosenAim = new THREE.Vector3();
   const shotSegment = new THREE.Line3();
   const barOffset = new THREE.Vector3(), inverseRotation = new THREE.Quaternion();
   const previousPosition = new THREE.Vector3(), formationPosition = new THREE.Vector3(), formationRotation = new THREE.Quaternion();
@@ -128,10 +134,17 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
   function aimAt(target, origin) {
     aimPoint.copy(target.root.position);
     if (target.velocity) {
-      for (let i = 0; i < 2; i++) {
-        const flightTime = Math.min(2.5, aimPoint.distanceTo(origin) / 440);
-        aimPoint.copy(target.root.position).addScaledVector(target.velocity, flightTime);
+      aimDelta.subVectors(target.root.position, origin);
+      const a = target.velocity.lengthSq() - 440 * 440;
+      const b = 2 * aimDelta.dot(target.velocity), c = aimDelta.lengthSq();
+      const discriminant = b * b - 4 * a * c;
+      let flightTime = 0;
+      if (Math.abs(a) < 1e-8) flightTime = Math.abs(b) > 1e-8 ? -c / b : 0;
+      else if (discriminant >= 0) {
+        const root = Math.sqrt(discriminant), t1 = (-b - root) / (2 * a), t2 = (-b + root) / (2 * a);
+        flightTime = Math.min(t1 >= 0 ? t1 : Infinity, t2 >= 0 ? t2 : Infinity);
       }
+      if (Number.isFinite(flightTime) && flightTime > 0) aimPoint.addScaledVector(target.velocity, Math.min(2.5, flightTime));
     }
     return aimPoint;
   }
@@ -165,8 +178,11 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
     ship.electric.setSeverity((1 - ship.health / maxHealth) / .75);
     ship.electric.setDamaged(ship.health > 0 && ship.health < maxHealth);
     const fraction = ship.health / maxHealth;
+    if (fraction > 0 && fraction <= .5 && !ship.damageVisuals) ship.damageVisuals = createPlayerDamageVisuals({ scene, root: ship.root, smokeName: 'allied-damage-smoke' });
+    ship.damageVisuals?.setHealth(fraction);
     ship.fill.scale.x = fraction; ship.fill.position.x = -(1 - fraction) * barWidth / 2;
     if (ship.health === 0) {
+      ship.engineFault.reset();
       ship.alive = false; ship.root.visible = false; ship.bar.visible = false;
       ship.effects?.reset?.();
       for (const shot of shots) if (shot.owner === index) { shot.mesh.visible = false; shot.target = null; }
@@ -185,6 +201,7 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
     ships.forEach((ship, i) => {
       const keepFlying = level === 2 && i < previousCount && i < count && ship.alive && ship.initialized;
       ship.effects?.reset?.(); ship.nextFire = 0.12 + i * 0.12;
+      ship.engineFault.reset(); ship.damageVisuals?.setHealth(1);
       if (!keepFlying) { ship.initialized = false; ship.arrivalProgress = 0; ship.velocity.set(0, 0, 0); }
       ship.targetRoot = null; ship.returning = false; ship.health = maxHealth; ship.alive = true; ship.fill.scale.x = 1; ship.fill.position.x = 0;
       ship.electric.setDamaged(false);
@@ -196,7 +213,7 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
     onStatusChange(getStatus());
   }
 
-  function update(delta, time) {
+  function update(delta, time, combatPaused = false, projectileBlocked = () => false) {
     if (!deployedCount) return;
     // Keep shots and enemies on the same clock even when a frame is slow.
     const dt = Math.min(Math.max(delta, 0), 1.5);
@@ -212,6 +229,9 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
       }
       const phase = time * 0.9 + i * 2.4;
       const flightDt = Math.min(dt, .1);
+      if (combatPaused) ship.engineFault.reset();
+      const fault = ship.engineFault.update(combatPaused ? 0 : flightDt, combatPaused ? 1 : ship.health / maxHealth);
+      const faultSide = fault.engineIndex < 0 ? 0 : fault.engineIndex < 2 ? -1 : 1;
       if (!ship.initialized) {
         offset.set((i ? 1 : -1) * 24, 5 + i * 3, 135 + i * 18).applyQuaternion(player.quaternion);
         ship.root.position.copy(player.position).add(offset);
@@ -240,10 +260,11 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
           if (distance > maxStep && distance > 0) ship.root.position.lerpVectors(previousPosition, ship.root.position, maxStep / distance);
         } else {
           const distance = ship.root.position.distanceTo(formationPosition);
-          const catchupSpeed = THREE.MathUtils.clamp(playerSpeed * 1.1, 140, 200);
-          const follow = Math.min(1 - Math.exp(-2.2 * flightDt), distance > 0 ? catchupSpeed * flightDt / distance : 1);
+          const catchupSpeed = THREE.MathUtils.clamp(playerSpeed * 1.1, 140, 276);
+          const follow = Math.min(1 - Math.exp(-2.2 * flightDt), distance > 0 ? catchupSpeed * flightDt / distance : 1) * (1 - .06 * fault.intensity);
           ship.root.position.lerp(formationPosition, follow);
         }
+        if (faultSide) ship.root.position.addScaledVector(faultRight.set(1, 0, 0).applyQuaternion(ship.root.quaternion), faultSide * .6 * fault.intensity * flightDt);
         if (dt > 0) ship.velocity.subVectors(ship.root.position, previousPosition).divideScalar(dt);
         bankRotation.setFromAxisAngle(zAxis, .14 * Math.sin(phase * 2.2 + i));
         formationRotation.copy(formationHeading).multiply(bankRotation);
@@ -253,12 +274,15 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
           barOffset.set(0, 12, 0).applyQuaternion(camera.quaternion).applyQuaternion(inverseRotation);
           ship.bar.position.copy(barOffset); ship.bar.quaternion.copy(inverseRotation).multiply(camera.quaternion);
         }
-        ship.effects?.update(ship.velocity.length(), time, flightDt);
+        ship.effects?.update(ship.velocity.length(), time, flightDt, fault);
+        ship.damageVisuals?.update(flightDt);
+        ship.outline.visible = !!camera && !combatPaused;
+        if (ship.outline.visible) updateFactionOutline(ship.outline, ship.root, camera);
         continue;
       }
       const playerDistance = ship.root.position.distanceTo(player.position);
       // Start a broad return arc early enough to avoid overshooting the player.
-      const regroup = playerDistance > 100;
+      const regroup = playerDistance > 220;
       if (time >= ship.nextDecision || ship.targetRoot !== (target?.root ?? null) || (regroup && !ship.returning)) {
         ship.returning = regroup;
         ship.targetRoot = target?.root ?? null;
@@ -287,12 +311,13 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
       // Pursue the target until close enough to break away, so fixed forward guns can line up.
       if (!regroup && target && nearest > 70 * 70 && nearest < 450 * 450) travel.subVectors(aimAt(target, ship.root.position), ship.root.position);
       if (ship.velocity.lengthSq() < 35 * 35) ship.velocity.copy(forward).applyQuaternion(ship.root.quaternion).multiplyScalar(70);
-      const targetSpeed = regroup ? 85 : target ? 115 : 70;
+      const targetSpeed = (target ? 276 : 70) * (1 - .06 * fault.intensity);
       if (travel.lengthSq() > 1) travel.normalize().multiplyScalar(targetSpeed);
       else travel.set(0, 0, 0);
       const speed = THREE.MathUtils.lerp(Math.max(ship.velocity.length(), 70), targetSpeed, 1 - Math.exp(-1.5 * flightDt));
-      steerForward(ship.velocity, travel, speed, .65, flightDt);
+      steerForward(ship.velocity, travel, speed, .9, flightDt);
       ship.root.position.addScaledVector(ship.velocity, flightDt);
+      if (faultSide) ship.root.position.addScaledVector(faultRight.set(1, 0, 0).applyQuaternion(ship.root.quaternion), faultSide * .6 * fault.intensity * flightDt);
       direction.copy(ship.velocity);
       if (direction.lengthSq() > 0.01) {
         direction.normalize();
@@ -308,25 +333,37 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
         ship.bar.position.copy(barOffset);
         ship.bar.quaternion.copy(inverseRotation).multiply(camera.quaternion);
       }
-      ship.effects?.update(ship.velocity.length(), time, flightDt);
+      ship.effects?.update(ship.velocity.length(), time, flightDt, fault);
+      ship.damageVisuals?.update(flightDt);
+      ship.outline.visible = !!camera && !combatPaused;
+      if (ship.outline.visible) updateFactionOutline(ship.outline, ship.root, camera);
+      if (combatPaused) continue;
       ship.nextFire -= dt;
       if (ship.nextFire > 0 || !targets.length) continue;
       const shot = shots.find(item => !item.mesh.visible);
       if (!target || !shot) continue;
       shotForward.copy(forward).applyQuaternion(ship.root.quaternion).normalize();
-      direction.subVectors(aimAt(target, ship.root.position), ship.root.position).normalize();
-      const aimTolerance = Math.min(.035, target.boundingRadius / Math.max(1, Math.sqrt(nearest)) * .7);
-      if (shotForward.dot(direction) < Math.cos(aimTolerance)) continue;
-      shot.target = target;
+      shot.mesh.position.copy(ship.root.position).addScaledVector(shotForward, 4);
+      let shotTarget = null, shotDistance = 650 * 650;
+      for (const candidate of targets) {
+        direction.subVectors(candidate.root.position, shot.mesh.position);
+        const distance = direction.lengthSq();
+        if (distance < 1e-8 || distance >= shotDistance || direction.dot(shotForward) < 0) continue;
+        direction.subVectors(aimAt(candidate, shot.mesh.position), shot.mesh.position).normalize();
+        if (direction.dot(shotForward) < 0) continue;
+        shotTarget = candidate; shotDistance = distance; chosenAim.copy(direction);
+      }
+      if (!shotTarget) continue;
+      shot.target = shotTarget;
       shot.owner = i;
       shot.life = 2.5;
-      shot.mesh.position.copy(ship.root.position).addScaledVector(shotForward, 4);
-      shot.velocity.copy(shotForward).multiplyScalar(440);
-      shot.mesh.quaternion.setFromUnitVectors(shotAxis, shotForward);
+      shot.velocity.copy(chosenAim).multiplyScalar(440);
+      shot.mesh.quaternion.setFromUnitVectors(shotAxis, chosenAim);
       shot.mesh.visible = true;
-      ship.nextFire = 3.2;
+      ship.nextFire = .85;
     }
     updateInstances();
+    if (combatPaused) return;
     for (const shot of shots) {
       if (!shot.mesh.visible) continue;
       if ((shot.life -= dt) <= 0) {
@@ -334,12 +371,13 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
       }
       shotPrevious.copy(shot.mesh.position);
       shot.mesh.position.addScaledVector(shot.velocity, dt);
+      if (projectileBlocked(shotPrevious, shot.mesh.position)) { shot.mesh.visible = false; shot.target = null; continue; }
       shotSegment.set(shotPrevious, shot.mesh.position);
       const hit = targets.find(candidate => shotSegment.closestPointToPoint(candidate.root.position, true, shotClosest)
         .distanceToSquared(candidate.root.position) <= (candidate.boundingRadius * 1.2) ** 2);
       if (hit) {
         shot.mesh.visible = false; shot.target = null;
-        hitTarget(hit.root, shot.owner);
+        hitTarget(hit.root, shot.owner, shotClosest);
         continue;
       }
     }

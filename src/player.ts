@@ -5,6 +5,9 @@ import { EngineFlames } from './effects.js';
 import { createPlayerBoostTrails } from './player-boost-trails.js';
 import { createElectricDamage } from './electric-damage.js';
 import { createPlayerDamageVisuals } from './player-damage-visuals.js';
+import { createEngineMalfunction } from './player-engine-malfunction.js';
+import { createShieldRecharge } from './combat-feedback.js';
+import { createFighterLaser } from './fighter-laser.js';
 
 export type PlayerState = {
   root: THREE.Object3D;
@@ -30,6 +33,7 @@ export class PlayerController {
   private readonly tmpDir = new THREE.Vector3();
   private lastShot = 0;
   private readonly engineFlames: EngineFlames;
+  private readonly engineMalfunction: ReturnType<typeof createEngineMalfunction>;
   private readonly boostWingTrails: ReturnType<typeof createPlayerBoostTrails>;
   private readonly electricDamage = createElectricDamage({ root: this.root, size: 8, spatial: true });
   private readonly damageVisuals: ReturnType<typeof createPlayerDamageVisuals>;
@@ -55,28 +59,10 @@ export class PlayerController {
   private boostPressedLast = false;
   private boostPlayedThisHold = false;
   private normalBoostPlayedThisHold = false;
-  private readonly laserCoreGeometry = new THREE.BoxGeometry(0.1, 0.1, 5.2);
-  private readonly laserGlowGeometry = new THREE.BoxGeometry(0.42, 0.42, 5.8);
-  private readonly laserCoreMaterial = new THREE.MeshBasicMaterial({
-    color: 0xffe7d9, // hot white-red core
-    transparent: true,
-    opacity: 0.95,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  private readonly laserGlowMaterial = new THREE.MeshBasicMaterial({
-    color: 0xff1a00, // saturated red glow
-    transparent: true,
-    opacity: 0.82,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
   private hitFlash?: THREE.Mesh;
   private hitFlashTimer = 0;
   private readonly hitFlashDuration = 0.35;
-  private shieldFlash?: THREE.Sprite;
-  private shieldFlashTimer = 0;
-  private readonly shieldFlashDuration = 0.6;
+  private readonly shieldRecharge = createShieldRecharge({ root: this.root });
   private hitSoundBuffer: AudioBuffer | null = null;
   private shieldRegenSoundBuffer: AudioBuffer | null = null;
   private wingTrails: THREE.Mesh[] = [];
@@ -84,6 +70,7 @@ export class PlayerController {
   private trailsVisible = true;
   private turnLean = 0;
   private verticalLean = 0;
+  private idleSway = 0;
   private readonly trailJitterFreq = 3.2;
   private readonly trailJitterAmp = 0.08;
   private readonly trailVisibilityThreshold = 0.5; // fraction of top speed
@@ -95,12 +82,13 @@ export class PlayerController {
     private readonly loader: GLTFLoader,
     private readonly scene: THREE.Scene,
     private readonly config: PlayerConfig,
-    private readonly playArea: PlayArea,
+    private playArea: PlayArea,
     private readonly listener: THREE.AudioListener
   ) {
     this.currentSpeed = config.baseSpeed;
     this.health = config.maxHealth;
     this.engineFlames = new EngineFlames(this.root, config.flameOffsets);
+    this.engineMalfunction = createEngineMalfunction(config.flameOffsets.length, Math.random, 1.5);
     const wingtipZ = config.flameOffsets[0]?.z ?? 4.8;
     const wingtips = (config.muzzleOffsets ?? []).map(offset => offset.clone().setZ(wingtipZ));
     this.boostWingTrails = createPlayerBoostTrails({ scene, root: this.root, wingtips });
@@ -108,6 +96,10 @@ export class PlayerController {
     this.root.position.copy(this.startPosition);
     this.scene.add(this.root);
     this.damageVisuals = createPlayerDamageVisuals({ scene: this.scene, root: this.root });
+  }
+
+  setPlayArea(playArea: PlayArea): void {
+    this.playArea = playArea;
   }
 
   setFireSound(buffer: AudioBuffer): void {
@@ -216,11 +208,12 @@ export class PlayerController {
   fullyHeal(): void {
     const wasBelowMax = this.health < this.config.maxHealth;
     this.health = this.config.maxHealth;
+    this.engineMalfunction.reset();
     this.electricDamage.setDamaged(false);
     this.damageVisuals.setHealth(1);
     this.hitFlashTimer = 0;
     if (wasBelowMax) {
-      this.shieldFlashTimer = this.shieldFlashDuration;
+      this.shieldRecharge.trigger();
     }
     if (wasBelowMax && this.shieldRegenSoundBuffer) {
       const regenSound = new THREE.Audio(this.listener);
@@ -243,18 +236,21 @@ export class PlayerController {
     this.damageVisuals.setHealth(this.health / this.config.maxHealth);
     this.engineFlames.attach(); // keep previous relative offsets (parented to root)
     this.addHitFlash();
-    this.addShieldFlash();
     this.addWingTrails();
   }
 
   update(delta: number, input: InputState): void {
     if (!this.model || this.destroyed) return;
 
+    this.engineMalfunction.update(delta, this.health / this.config.maxHealth);
     this.updateSpeed(delta, input);
     this.handleBoostAudio(input);
     this.handleRollInput(input);
     this.updateTransform(delta, input);
     this.clampToPlayArea();
+    const steering = input.yawLeft || input.yawRight || input.pitchUp || input.pitchDown || input.strafeLeft || input.strafeRight || input.up || input.down || input.boost || input.overboost || this.rolling;
+    const idle = !steering && this.currentSpeed <= this.config.baseSpeed * 1.05;
+    this.idleSway = THREE.MathUtils.lerp(this.idleSway, idle ? 1 : 0, 1 - Math.exp(-2 * delta));
     this.damageVisuals.update(delta);
     const highSpeed = this.currentSpeed >= this.config.baseSpeed * this.config.boostMultiplier * .9;
     const fullWake = input.overboost && highSpeed;
@@ -264,18 +260,21 @@ export class PlayerController {
 
   pauseForPresentation(delta: number): void {
     if (!this.model || this.destroyed) return;
+    this.idleSway *= Math.exp(-2 * delta);
+    this.engineMalfunction.reset();
     this.handleBoostAudio({ boost: false, overboost: false });
     this.boostWingTrails.update(delta, false);
     this.damageVisuals.update(delta);
   }
 
-  updateBullets(delta: number): void {
+  updateBullets(delta: number, blocked?: (from: THREE.Vector3, to: THREE.Vector3) => boolean): void {
     for (let i = this.bullets.length - 1; i >= 0; i -= 1) {
       const bullet = this.bullets[i];
+      this.tmpDir.copy(bullet.mesh.position);
       bullet.mesh.position.addScaledVector(bullet.velocity, delta);
       bullet.life -= delta;
 
-      if (bullet.life <= 0) {
+      if (bullet.life <= 0 || blocked?.(this.tmpDir, bullet.mesh.position)) {
         this.scene.remove(bullet.mesh);
         this.bullets.splice(i, 1);
       }
@@ -291,16 +290,19 @@ export class PlayerController {
       time,
       this.getRollBend(),
       this.turnLean,
-      this.verticalLean
+      this.verticalLean,
+      this.engineMalfunction.state.engineIndex,
+      this.engineMalfunction.state.intensity
     );
     this.updateWingTrails();
   }
 
-  updateModelSway(time: number): void {
+  updateModelSway(time: number, delta = 1 / 60): void {
+    this.shieldRecharge.update(delta);
     if (!this.model || !this.model.userData.baseRotation) return;
     this.model.rotation.copy(this.model.userData.baseRotation);
+    this.model.rotation.z += Math.sin(time * .65) * .006 * this.idleSway;
     this.updateHitFlash();
-    this.updateShieldFlash();
   }
 
   shoot(now: number): void {
@@ -309,11 +311,7 @@ export class PlayerController {
     this.lastShot = now;
 
     this.config.muzzleOffsets.forEach(offset => {
-      const core = new THREE.Mesh(this.laserCoreGeometry, this.laserCoreMaterial);
-      const glow = new THREE.Mesh(this.laserGlowGeometry, this.laserGlowMaterial);
-      const laser = new THREE.Group();
-      laser.add(core);
-      laser.add(glow);
+      const laser = createFighterLaser('rebel');
 
       const worldOffset = offset.clone().applyQuaternion(this.root.quaternion);
       laser.position.copy(this.root.position).add(worldOffset);
@@ -361,6 +359,8 @@ export class PlayerController {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.shieldRecharge.reset();
+    this.engineMalfunction.reset();
     this.health = 0;
     this.damageVisuals.setHealth(0);
     this.electricDamage.setDamaged(false);
@@ -370,6 +370,8 @@ export class PlayerController {
 
   reset(): void {
     this.destroyed = false;
+    this.shieldRecharge.reset();
+    this.engineMalfunction.reset();
     this.boostWingTrails.reset();
     this.health = this.config.maxHealth;
     this.damageVisuals.setHealth(1);
@@ -377,6 +379,7 @@ export class PlayerController {
     this.currentSpeed = this.config.baseSpeed;
     this.turnLean = 0;
     this.verticalLean = 0;
+    this.idleSway = 0;
     this.root.position.copy(this.startPosition);
     this.root.rotation.set(0, 0, 0);
     this.setShipVisible(true);
@@ -477,26 +480,6 @@ export class PlayerController {
     this.hitFlash = flash;
   }
 
-  private addShieldFlash(): void {
-    const material = new THREE.SpriteMaterial({
-      map: this.getShieldFlashTexture(),
-      color: 0x6cc6ff,
-      transparent: true,
-      opacity: 0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      depthTest: true,
-      fog: false
-    });
-    const flash = new THREE.Sprite(material);
-    const size = 9.4; // larger surface bloom for shield regen
-    flash.scale.set(size, size, 1);
-    flash.name = 'shield-flash';
-    flash.renderOrder = 45;
-    this.root.add(flash);
-    this.shieldFlash = flash;
-  }
-
   private updateHitFlash(): void {
     if (!this.hitFlash) return;
     if (this.hitFlashTimer <= 0) {
@@ -513,24 +496,6 @@ export class PlayerController {
     this.tmpDir.set(0, 0, 1).applyQuaternion(this.root.quaternion);
     this.hitFlash.position.copy(this.tmpDir).multiplyScalar(2.2);
     this.hitFlash.lookAt(this.hitFlash.position.clone().add(this.tmpDir));
-  }
-
-  private updateShieldFlash(): void {
-    if (!this.shieldFlash) return;
-    if (this.shieldFlashTimer <= 0) {
-      this.shieldFlash.visible = false;
-      return;
-    }
-    this.shieldFlashTimer = Math.max(0, this.shieldFlashTimer - 1 / 60);
-    const t = 1 - this.shieldFlashTimer / this.shieldFlashDuration;
-    const material = this.shieldFlash.material as THREE.SpriteMaterial;
-    const opacity = THREE.MathUtils.lerp(0.7, 0, t);
-    material.opacity = opacity;
-    this.shieldFlash.visible = opacity > 0;
-
-    this.tmpDir.set(0, 0, 1).applyQuaternion(this.root.quaternion);
-    this.shieldFlash.position.copy(this.tmpDir).multiplyScalar(2.6);
-    this.shieldFlash.lookAt(this.shieldFlash.position.clone().add(this.tmpDir));
   }
 
   private getHitFlashTexture(): THREE.Texture {
@@ -553,27 +518,6 @@ export class PlayerController {
     this.hitFlashTexture.magFilter = THREE.LinearFilter;
     this.hitFlashTexture.wrapS = this.hitFlashTexture.wrapT = THREE.ClampToEdgeWrapping;
     return this.hitFlashTexture;
-  }
-
-  private getShieldFlashTexture(): THREE.Texture {
-    const size = 96;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      const gradient = ctx.createRadialGradient(size / 2, size / 2, size * 0.15, size / 2, size / 2, size * 0.6);
-      gradient.addColorStop(0, 'rgba(170,230,255,0.95)');
-      gradient.addColorStop(0.35, 'rgba(108,198,255,0.5)');
-      gradient.addColorStop(1, 'rgba(108,198,255,0)');
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, size, size);
-    }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
-    return texture;
   }
 
   private addWingTrails(): void {
@@ -622,7 +566,7 @@ export class PlayerController {
   }
 
   // Escorts reuse the player's own flame implementation and trail geometry.
-  createAlliedEffects(parent: THREE.Object3D): { update: (speed: number, time: number, delta?: number) => void; reset: () => void } {
+  createAlliedEffects(parent: THREE.Object3D): { update: (speed: number, time: number, delta?: number, fault?: {engineIndex: number; intensity: number}) => void; reset: () => void } {
     const flames = new EngineFlames(parent, this.config.flameOffsets);
     flames.attach();
     const wingtipZ = this.config.flameOffsets[0]?.z ?? 4.8;
@@ -637,11 +581,11 @@ export class PlayerController {
       parent.add(trail);
       return trail;
     });
-    return { update: (speed, time, delta = 0) => {
-      flames.update(speed, this.config.baseSpeed, this.config.boostMultiplier, time);
+    return { update: (speed, time, delta = 0, fault = {engineIndex: -1, intensity: 0}) => {
+      flames.update(speed, this.config.baseSpeed, this.config.boostMultiplier, time, 0, 0, 0, fault.engineIndex, fault.intensity);
       this.updateTrailMeshes(trails, speed, time);
       boostWakes.update(delta, speed > 75);
-    }, reset: () => boostWakes.reset() };
+    }, reset: () => { boostWakes.reset(); flames.update(0, this.config.baseSpeed, this.config.boostMultiplier, 0); } };
   }
 
   // Share the same flame and trail geometry across the decorative fighters.
@@ -742,7 +686,11 @@ export class PlayerController {
     this.tmpUp.set(0, 1, 0).applyQuaternion(this.root.quaternion).normalize();
 
     this.tmpMove.set(0, 0, 0);
-    this.tmpMove.addScaledVector(this.tmpForward, this.currentSpeed);
+    const fault = this.engineMalfunction.state;
+    const failedOffset = this.config.flameOffsets[fault.engineIndex];
+    const failedSide = failedOffset ? Math.sign(failedOffset.x) : 0;
+    this.tmpMove.addScaledVector(this.tmpForward, this.currentSpeed * (1 - .06 * fault.intensity));
+    this.tmpMove.addScaledVector(this.tmpRight, failedSide * .6 * fault.intensity);
     this.tmpMove.addScaledVector(
       this.tmpRight,
       this.config.strafeSpeed * ((input.strafeRight ? 1 : 0) - (input.strafeLeft ? 1 : 0))
@@ -768,6 +716,7 @@ export class PlayerController {
     const yawSmooth = 1 - Math.exp(-16.8 * delta); // faster blend toward target yaw
     const pitchSmooth = 1 - Math.exp(-11.2 * delta);
     this.root.rotation.y = THREE.MathUtils.lerp(this.root.rotation.y, yawTarget, yawSmooth);
+    this.root.rotation.y -= failedSide * .035 * fault.intensity * delta;
     this.root.rotation.x = THREE.MathUtils.lerp(this.root.rotation.x, pitchTarget, pitchSmooth);
 
     const targetRoll = THREE.MathUtils.clamp(

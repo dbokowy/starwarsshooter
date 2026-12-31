@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { prepareDeathStar, createDeathStarLight } from '../src/death-star.js';
+import * as lighting from '../src/death-star.js';
 import { resetFlightView } from '../src/level-view.js';
 
 test('stock Death Star materials remain visible beyond the scene fog', async () => {
@@ -50,6 +51,15 @@ test('front light is scoped to the second level and faces the station', () => {
   assert.equal(light.castShadow, false);
   assert.ok(light.position.z > light.target.position.z);
   assert.ok(light.intensity > 0);
+});
+
+test('moving the station light preserves its direction and intensity', () => {
+  assert.equal(typeof lighting.moveDeathStarLight, 'function');
+  const light=createDeathStarLight(), direction=light.position.clone().sub(light.target.position), intensity=light.intensity;
+  const target=new THREE.Vector3(0,6160,-8500); lighting.moveDeathStarLight(light,target);
+  assert.ok(light.target.position.equals(target));
+  assert.ok(light.position.clone().sub(light.target.position).distanceTo(direction)<1e-8);
+  assert.equal(light.intensity,intensity);
 });
 
 test('station faces its superlaser towards the player and has visible surface details', async () => {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { Bullet } from './types.js';
+import { createFighterLaser } from './fighter-laser.js';
 import { PlayerController } from './player.js';
 import { ExplosionManager } from './explosions.js';
 import { getApproachOrigin } from './enemy-approach.js';
@@ -9,12 +10,17 @@ import { createEnemyVisualState, updateEnemyVisuals } from './enemy-visuals.js';
 import { createFighterTrails } from './fighter-trails.js';
 import { createElectricDamage } from './electric-damage.js';
 import { createEnemyDamageSmoke } from './enemy-damage-smoke.js';
+import { createEngineMalfunction } from './player-engine-malfunction.js';
+import { createEnemyImpact } from './combat-feedback.js';
+import { applyAimSpread } from './enemy-aim.js';
+import { createFactionOutline, updateFactionOutline, createStatusMark } from './ship-identification.js';
 
 type EnemyShip = {
   type: EnemyType;
   archetype: EnemyArchetype;
   root: THREE.Object3D;
   model: THREE.Object3D;
+  outline?: THREE.Mesh;
   visualState: ReturnType<typeof createEnemyVisualState>;
   velocity: THREE.Vector3;
   orbitAngle: number;
@@ -31,6 +37,7 @@ type EnemyShip = {
   arrivalGraceUntil: number;
   health: number;
   electricDamage?: ReturnType<typeof createElectricDamage>;
+  maneuverDamage?: ReturnType<typeof createEngineMalfunction>;
   shield: number;
   shieldMax: number;
   lastShot: number;
@@ -40,8 +47,7 @@ type EnemyShip = {
   healthBar: { group: THREE.Object3D; fill: THREE.Mesh };
   shieldBar?: { group: THREE.Object3D; fill: THREE.Mesh };
   boundingRadius: number;
-  hitFlash?: THREE.Sprite;
-  hitFlashTimer: number;
+  impactEffect?: ReturnType<typeof createEnemyImpact>;
   idleUntil: number;
   focusLocked: boolean;
   justArrived: boolean;
@@ -101,7 +107,10 @@ export class EnemySquadron {
   private readonly bullets: Bullet[] = [];
   private readonly combatTrailSlots = Array.from({ length: 16 }, () => ({
     alive: false, side: 'empire', root: new THREE.Object3D(), position: new THREE.Vector3(),
-    velocity: new THREE.Vector3(), owner: null as EnemyShip | null
+    velocity: new THREE.Vector3(), trailVelocity: new THREE.Vector3(), previousPosition: new THREE.Vector3(),
+    hasPreviousPosition: false, continuous: false, suppressBurst: false, arrivalTail: 0,
+    shortArrival: false, arrivalTrailAlpha: 0, lastArrivalVelocity: new THREE.Vector3(),
+    owner: null as EnemyShip | null
   }));
   private combatTrails?: ReturnType<typeof createFighterTrails>;
   private damageSmoke?: ReturnType<typeof createEnemyDamageSmoke>;
@@ -181,12 +190,12 @@ export class EnemySquadron {
     }
   };
   private fireEnabled = true;
+  private aimSpread = 0;
   private readonly avoidanceRadius = 22;
   private readonly obstacleBuffer = 30;
   private readonly healthBarWidth = 7.2; // 50% longer than before
   private readonly hitboxMultiplier: number; // extra radius: 60% mobile, 30% desktop
-  private enemyHitFlashTexture?: THREE.Texture;
-  private readonly approachDuration = 3; // seconds to fly in from destroyer
+  private readonly approachDuration = 3 / 1.1; // slightly faster flight from the destroyer
   private active = false;
   private enemyFireSound?: AudioBuffer;
   private enemyArrivalSound?: AudioBuffer;
@@ -244,7 +253,7 @@ export class EnemySquadron {
     this.waveFireHoldUntil = performance.now() + 5000; // 5s grace after wave begins
     const total = spawnTypes.length;
 
-    const spawnDistance = this.archetypes[EnemyType.Fighter].speedTarget * this.approachDuration; // distance to cover in approach window
+    const spawnDistance = this.archetypes[EnemyType.Fighter].speedTarget * 3; // retain the original fallback origin
     const origin = stationApproach
       ? (() => {
           const dir = this.tmpVecA.copy(player.root.position).sub(stationApproach.center);
@@ -263,7 +272,7 @@ export class EnemySquadron {
     approachDirection.normalize();
     const approachRotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), approachDirection);
     const approachFocusOffset = approachDirection.clone().multiplyScalar(-120);
-    const waveApproachDuration = THREE.MathUtils.clamp(origin.distanceTo(player.root.position) / 350, 5, 9) / 4;
+    const waveApproachDuration = THREE.MathUtils.clamp(origin.distanceTo(player.root.position) / 350, 5, 9) / 4 / 1.1;
     const spreadOffsets = [
       [0, 0], [44, 36], [-44, 36], [88, 0], [-88, 0],
       [44, -42], [-44, -42], [88, -80], [-88, -80]
@@ -295,7 +304,7 @@ export class EnemySquadron {
 
       const root = new THREE.Object3D();
       const model = clone(prefab.scene);
-      if (stationApproach) {
+      if (stationApproach || formationOrigin) {
         model.traverse(node => {
           const mesh = node as THREE.Mesh;
           if (!mesh.isMesh || !mesh.material) return;
@@ -315,9 +324,10 @@ export class EnemySquadron {
       // and its bank animation then turns the model upside down.
       if (type !== EnemyType.Shuttle) model.rotateY(Math.PI);
       root.add(model);
+      const outline = createFactionOutline('enemy', baseRadius * 1.35);
+      root.add(outline);
       root.userData.enemyType = type;
-      const hitFlash = this.createHitFlash();
-      root.add(hitFlash);
+      const impactEffect = createEnemyImpact({ root, radius: baseRadius });
 
       const angle = (i / Math.max(1, total)) * Math.PI * 2;
       const radius = 130 + Math.random() * 50;
@@ -339,7 +349,8 @@ export class EnemySquadron {
 
       const startPos = origin.clone().add(approachOffset);
       root.position.copy(startPos);
-      if (type === EnemyType.Shuttle) root.quaternion.copy(uprightShuttleOrientation(approachDirection));
+      const initialHeading = targetPos.clone().sub(startPos).normalize();
+      root.quaternion.copy(uprightShuttleOrientation(initialHeading.lengthSq() > 0 ? initialHeading : approachDirection));
 
       const healthBar = this.createHealthBar(baseRadius);
       root.add(healthBar.group);
@@ -353,6 +364,7 @@ export class EnemySquadron {
         archetype,
         root,
         model,
+        outline,
         visualState: createEnemyVisualState(),
         velocity: new THREE.Vector3(),
         orbitAngle: angle,
@@ -379,8 +391,7 @@ export class EnemySquadron {
         healthBar,
         shieldBar,
         boundingRadius: baseRadius,
-        hitFlash,
-        hitFlashTimer: 0,
+        impactEffect,
         idleUntil: 0,
         focusLocked: false,
         justArrived: false,
@@ -408,10 +419,11 @@ export class EnemySquadron {
     const resetVersion = ++this.resetVersion;
     this.combatTrails?.reset();
     this.damageSmoke?.clear();
-    this.combatTrailSlots.forEach(slot => { slot.owner = null; slot.alive = false; });
+    this.combatTrailSlots.forEach(slot => { slot.owner = null; slot.alive = false; slot.continuous = false; slot.arrivalTail = 0; slot.hasPreviousPosition = false; });
     // remove existing enemies
     this.enemies.forEach(e => {
       e.electricDamage?.dispose();
+      e.impactEffect?.dispose();
       this.scene.remove(e.root);
     });
     this.enemies.length = 0;
@@ -455,7 +467,9 @@ export class EnemySquadron {
     showBars: boolean,
     escorts: readonly THREE.Object3D[] = [],
     closeCombat = false,
-    onAllyHit: (escort: THREE.Object3D, damage: number) => void = () => {}
+    onAllyHit: (escort: THREE.Object3D, damage: number) => void = () => {},
+    combatPaused = false,
+    projectileBlocked?: (from: THREE.Vector3, to: THREE.Vector3) => boolean
   ): void {
     if (!this.active) return;
     const playerPos = player.root.position;
@@ -471,8 +485,9 @@ export class EnemySquadron {
       }
       const isIdle = enemy.idleUntil > now;
       if (!isIdle) {
-        this.updateMovement(enemy, delta, attackPos, obstacles, attackPos !== playerPos, closeCombat);
-        this.updateOrientation(enemy, attackPos);
+        const wasApproaching = enemy.approachProgress < 1;
+        this.updateMovement(enemy, delta, attackPos, obstacles, attackPos !== playerPos, closeCombat, combatPaused);
+        this.updateOrientation(enemy, attackPos, combatPaused && wasApproaching ? camera.position : undefined);
         if (enemy.model && enemy.visualState) updateEnemyVisuals(enemy.model, enemy.root, enemy.velocity, enemy.visualState, delta);
       }
       if (showBars) {
@@ -481,33 +496,61 @@ export class EnemySquadron {
         enemy.healthBar.group.visible = false;
         if (enemy.shieldBar) enemy.shieldBar.group.visible = false;
       }
-      this.updateHitFlash(enemy, delta, camera);
-      if (!isIdle) {
+      if (enemy.outline) {
+        enemy.outline.visible = showBars;
+        if (showBars) updateFactionOutline(enemy.outline, enemy.root, camera);
+      }
+      enemy.impactEffect?.update(delta, camera);
+      if (!isIdle && !combatPaused) {
         this.tryShoot(enemy, attackPos, now);
       }
     }
 
-    this.updateBullets(delta);
-    this.handleEnemyHitsPlayer(player, onPlayerHit);
-    this.handleEnemyHitsAllies(escorts, onAllyHit, delta);
-    this.handlePlayerHitsEnemies(player, onEnemyDestroyed);
+    if (!combatPaused) {
+      this.updateBullets(delta, projectileBlocked);
+      this.handleEnemyHitsPlayer(player, onPlayerHit);
+      this.handleEnemyHitsAllies(escorts, onAllyHit, delta);
+      this.handlePlayerHitsEnemies(player, onEnemyDestroyed);
+    }
     this.damageSmoke?.update(this.enemies, delta);
-    if (closeCombat) {
+    const approaching = this.enemies.some(enemy => enemy.approachProgress < 1);
+    const trailingArrival = this.combatTrailSlots.some(slot => slot.continuous || slot.arrivalTail > 0);
+    if (closeCombat || approaching || trailingArrival) {
       if (!this.combatTrails) {
         this.combatTrails = createFighterTrails({ fighters: this.combatTrailSlots, group: this.scene, camera, maxDistance: 2500 });
         this.combatTrails.group.name = 'enemy-combat-trails';
       }
       this.combatTrailSlots.forEach((slot, index) => {
         const enemy = this.enemies[index] ?? null;
-        if (slot.owner !== enemy) this.combatTrails?.clear(slot);
-        slot.owner = enemy; slot.alive = !!enemy;
-        if (enemy) { slot.root = enemy.root; slot.position = enemy.root.position; slot.velocity = enemy.velocity; }
+        if (slot.owner !== enemy) {
+          this.combatTrails?.clear(slot); slot.hasPreviousPosition = false; slot.continuous = false; slot.arrivalTail = 0;
+          slot.shortArrival = false; slot.lastArrivalVelocity.set(0, 0, 0);
+        }
+        slot.owner = enemy;
+        const arriving = !!enemy && enemy.approachProgress < 1;
+        if (slot.continuous && !arriving && enemy) slot.arrivalTail = .48;
+        else slot.arrivalTail = Math.max(0, slot.arrivalTail - delta);
+        slot.continuous = arriving;
+        slot.shortArrival = arriving || slot.arrivalTail > 0;
+        slot.arrivalTrailAlpha = arriving ? 1 : slot.arrivalTail / .48;
+        slot.suppressBurst = !closeCombat || slot.arrivalTail > 0;
+        slot.alive = !!enemy && (closeCombat || arriving || slot.arrivalTail > 0);
+        if (enemy) {
+          slot.root = enemy.root; slot.position = enemy.root.position;
+          if (arriving && slot.hasPreviousPosition && delta > 0) {
+            slot.trailVelocity.subVectors(enemy.root.position, slot.previousPosition).multiplyScalar(1 / delta);
+            slot.lastArrivalVelocity.copy(slot.trailVelocity);
+            slot.velocity = slot.trailVelocity;
+          } else if (slot.arrivalTail > 0) slot.velocity = slot.lastArrivalVelocity;
+          else slot.velocity = enemy.velocity;
+          slot.previousPosition.copy(enemy.root.position); slot.hasPreviousPosition = true;
+        }
       });
       this.combatTrails.update(delta);
     } else this.combatTrails?.reset();
   }
 
-  private updateMovement(enemy: EnemyShip, delta: number, playerPos: THREE.Vector3, obstacles: Obstacle[], chasingEscort = false, closeCombat = false): void {
+  private updateMovement(enemy: EnemyShip, delta: number, playerPos: THREE.Vector3, obstacles: Obstacle[], chasingEscort = false, closeCombat = false, combatPaused = false): void {
     const orbitRadius = chasingEscort ? 55 : closeCombat ? 78 : 110;
     enemy.orbitAngle += delta * 0.55;
     enemy.wanderPhase += delta * enemy.wanderSpeed;
@@ -583,15 +626,31 @@ export class EnemySquadron {
       avoidance.multiplyScalar(0.35); // occasional intentional failure to dodge
     }
 
+    // Intermittent, brief steering faults affect only hulls below 40% health.
+    // The existing controller provides independent irregular timing per ship.
+    const healthRatio = enemy.health / enemy.archetype.health;
+    if (!combatPaused && healthRatio > 0 && healthRatio < .4) enemy.maneuverDamage ??= createEngineMalfunction(2);
+    const fault = !combatPaused ? enemy.maneuverDamage?.update(delta, healthRatio) : undefined;
+    const intensity = fault?.intensity ?? 0;
     const steer = desiredVel.add(avoidance).sub(enemy.velocity);
-    steer.clampLength(0, enemy.archetype.maxAccel * delta);
+    steer.clampLength(0, enemy.archetype.maxAccel * delta * (1 - intensity * .15));
     enemy.velocity.add(steer);
+    if (intensity > 0) {
+      const direction = fault!.engineIndex === 0 ? -1 : 1;
+      this.tmpVecD.set(direction, 0, 0).applyQuaternion(enemy.root.quaternion);
+      enemy.velocity.addScaledVector(this.tmpVecD, enemy.archetype.maxAccel * delta * intensity * .05);
+    }
     enemy.velocity.clampLength(0, enemy.archetype.maxSpeed);
 
     enemy.root.position.addScaledVector(enemy.velocity, delta);
   }
 
-  private updateOrientation(enemy: EnemyShip, playerPos: THREE.Vector3): void {
+  private updateOrientation(enemy: EnemyShip, playerPos: THREE.Vector3, arrivalCamera?: THREE.Vector3): void {
+    if (arrivalCamera) {
+      const towardCamera = arrivalCamera.clone().sub(enemy.root.position);
+      if (towardCamera.lengthSq() > 1e-8) enemy.root.quaternion.copy(uprightShuttleOrientation(towardCamera.normalize()));
+      return;
+    }
     const forward = enemy.velocity.lengthSq() > 1e-4 ? enemy.velocity.clone().normalize() : playerPos.clone().sub(enemy.root.position).normalize();
     const lookDir = forward.clone().multiplyScalar(0.7).add(playerPos.clone().sub(enemy.root.position).normalize().multiplyScalar(0.3)).normalize();
     if (lookDir.lengthSq() < 1e-8) return;
@@ -655,7 +714,7 @@ export class EnemySquadron {
     if (forwardComponent < 0) toPlayer.addScaledVector(forward, -forwardComponent).normalize();
     if (enemy.burstShotsLeft > 0) {
       if (now < enemy.nextBurstShotAt) return;
-      this.spawnLaser(enemy, forward, toPlayer, playerPos);
+      this.spawnLaser(enemy, forward, applyAimSpread(toPlayer, forward, this.aimSpread), playerPos);
       enemy.burstShotsLeft -= 1;
       enemy.nextBurstShotAt = now + THREE.MathUtils.randFloat(this.burstIntervalRange[0], this.burstIntervalRange[1]);
       if (enemy.burstShotsLeft <= 0) {
@@ -670,13 +729,37 @@ export class EnemySquadron {
 
     enemy.burstShotsLeft = THREE.MathUtils.randInt(2, 3);
     enemy.nextBurstShotAt = now;
-    this.spawnLaser(enemy, forward, toPlayer, playerPos);
+    this.spawnLaser(enemy, forward, applyAimSpread(toPlayer, forward, this.aimSpread), playerPos);
     enemy.burstShotsLeft -= 1;
     enemy.nextBurstShotAt = now + THREE.MathUtils.randFloat(this.burstIntervalRange[0], this.burstIntervalRange[1]);
   }
 
   setFireEnabled(enabled: boolean): void {
     this.fireEnabled = enabled;
+  }
+
+  setAimSpread(spread: number): void {
+    this.aimSpread = Number.isFinite(spread) ? THREE.MathUtils.clamp(spread, 0, .3) : 0;
+  }
+
+  shiftTimers(milliseconds: number): void {
+    if (!(milliseconds > 0)) return;
+    if (this.waveFireHoldUntil > 0) this.waveFireHoldUntil += milliseconds;
+    for (const enemy of this.enemies) {
+      enemy.lastShot += milliseconds;
+      for (const key of ['idleUntil', 'arrivalGraceUntil', 'arrivalTimestamp', 'arrivalSoundDelayUntil', 'nextBurstShotAt'] as const) {
+        const value = enemy[key];
+        if (typeof value === 'number' && value > 0) enemy[key] = value + milliseconds;
+      }
+    }
+  }
+
+  setFreeFlight(enabled: boolean): void {
+    this.enemies.forEach(enemy => { enemy.root.visible = !enabled; });
+    if (!enabled) return;
+    this.setActive(false);
+    for (const bullet of this.bullets) this.scene.remove(bullet.mesh);
+    this.bullets.length = 0;
   }
 
   setActive(active: boolean): void {
@@ -689,10 +772,10 @@ export class EnemySquadron {
     return this.active ? this.enemies : [];
   }
 
-  hitByAlly(root: THREE.Object3D, onEnemyDestroyed: (type: EnemyType) => void): void {
+  hitByAlly(root: THREE.Object3D, onEnemyDestroyed: (type: EnemyType) => void, hitPoint?: THREE.Vector3): void {
     if (!this.active) return;
     const index = this.enemies.findIndex(enemy => enemy.root === root);
-    if (index >= 0) this.damageEnemy(index, onEnemyDestroyed);
+    if (index >= 0) this.damageEnemy(index, onEnemyDestroyed, hitPoint);
   }
 
   debugExplodeOne(): EnemyType | null {
@@ -704,29 +787,8 @@ export class EnemySquadron {
   }
 
   private spawnLaser(enemy: EnemyShip, forward: THREE.Vector3, shotDirection: THREE.Vector3, playerPos: THREE.Vector3): void {
-    const coreGeometry = new THREE.BoxGeometry(0.12, 0.12, 4.6);
-    const glowGeometry = new THREE.BoxGeometry(0.28, 0.28, 5);
-    const coreMaterial = new THREE.MeshBasicMaterial({
-      color: 0x6dff4a, // brighter green core
-      transparent: true,
-      opacity: 1,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const glowMaterial = new THREE.MeshBasicMaterial({
-      color: 0x4aff2e, // vivid green glow
-      transparent: true,
-      opacity: 0.65,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-
     enemy.archetype.muzzleOffsets.forEach(offset => {
-      const laser = new THREE.Group();
-      const core = new THREE.Mesh(coreGeometry, coreMaterial);
-      const glow = new THREE.Mesh(glowGeometry, glowMaterial);
-      laser.add(core);
-      laser.add(glow);
+      const laser = createFighterLaser('imperial');
 
       const worldOffset = offset.clone().applyQuaternion(enemy.root.quaternion);
       laser.position.copy(enemy.root.position).add(worldOffset);
@@ -756,12 +818,13 @@ export class EnemySquadron {
     });
   }
 
-  private updateBullets(delta: number): void {
+  private updateBullets(delta: number, blocked?: (from: THREE.Vector3, to: THREE.Vector3) => boolean): void {
     for (let i = this.bullets.length - 1; i >= 0; i -= 1) {
       const bullet = this.bullets[i];
+      this.tmpVecA.copy(bullet.mesh.position);
       bullet.mesh.position.addScaledVector(bullet.velocity, delta);
       bullet.life -= delta;
-      if (bullet.life <= 0) {
+      if (bullet.life <= 0 || blocked?.(this.tmpVecA, bullet.mesh.position)) {
         this.scene.remove(bullet.mesh);
         this.bullets.splice(i, 1);
       }
@@ -809,16 +872,17 @@ export class EnemySquadron {
         if (distSq <= hitRadiusSq) {
           this.scene.remove(bullet.mesh);
           player.bullets.splice(j, 1);
-          this.damageEnemy(i, onEnemyDestroyed);
+          this.damageEnemy(i, onEnemyDestroyed, bullet.mesh.position);
           break;
         }
       }
     }
   }
 
-  private damageEnemy(index: number, onEnemyDestroyed: (type: EnemyType) => void): void {
+  private damageEnemy(index: number, onEnemyDestroyed: (type: EnemyType) => void, hitPoint?: THREE.Vector3): void {
     const enemy = this.enemies[index];
-    if (enemy.shield > 0) {
+    const shielded = enemy.shield > 0;
+    if (shielded) {
       enemy.shield = Math.max(0, enemy.shield - 1);
       this.updateShieldFill(enemy);
     } else {
@@ -833,7 +897,7 @@ export class EnemySquadron {
         this.damageSmoke ??= createEnemyDamageSmoke({ scene: this.scene });
       }
     }
-    enemy.hitFlashTimer = 0.4;
+    if (enemy.health > 0) enemy.impactEffect?.trigger(hitPoint, shielded);
     if (enemy.health <= 0) {
       this.destroyEnemy(enemy);
       this.enemies.splice(index, 1);
@@ -849,6 +913,7 @@ export class EnemySquadron {
 
   private destroyEnemy(enemy: EnemyShip): void {
     enemy.electricDamage?.dispose();
+    enemy.impactEffect?.dispose();
     this.damageSmoke?.remove(enemy);
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(enemy.root.quaternion);
     this.explosions.trigger(enemy.root.position, enemy.boundingRadius * 1.6, forward, { brightCloud: true });
@@ -895,31 +960,12 @@ export class EnemySquadron {
     const pct = enemy.shieldMax > 0 ? THREE.MathUtils.clamp(enemy.shield / enemy.shieldMax, 0, 1) : 0;
     enemy.shieldBar.fill.scale.x = pct;
     enemy.shieldBar.fill.position.x = -((1 - pct) * this.healthBarWidth) / 2;
-    enemy.shieldBar.group.visible = pct > 0.02;
-  }
-
-  private updateHitFlash(enemy: EnemyShip, delta: number, camera: THREE.Camera): void {
-    if (!enemy.hitFlash) return;
-    if (enemy.hitFlashTimer <= 0) {
-      enemy.hitFlash.visible = false;
-      return;
-    }
-    enemy.hitFlashTimer = Math.max(0, enemy.hitFlashTimer - delta * 2.5);
-    const t = 1 - enemy.hitFlashTimer / 0.4;
-    const opacity = THREE.MathUtils.lerp(0.85, 0, t);
-    const scale = THREE.MathUtils.lerp(9.75, 12.75, t);
-    const material = enemy.hitFlash.material as THREE.SpriteMaterial;
-    material.opacity = opacity;
-    enemy.hitFlash.scale.set(scale, scale, 1);
-    enemy.hitFlash.visible = opacity > 0.01;
-
-    const dir = camera.position.clone().sub(enemy.root.position).normalize();
-    enemy.hitFlash.position.copy(dir.multiplyScalar(3.5));
-    enemy.hitFlash.lookAt(camera.position);
+    // Keep an empty shield track visible so it cannot be confused with hull health.
   }
 
   private createHealthBar(radius: number): { group: THREE.Object3D; fill: THREE.Mesh } {
     const barGroup = new THREE.Group();
+    barGroup.name = 'enemy-health-bar';
     const bgGeom = new THREE.PlaneGeometry(this.healthBarWidth + 1.2, 1.0); // thicker backdrop
     const fillGeom = new THREE.PlaneGeometry(this.healthBarWidth, 0.68); // double thickness, longer fill
 
@@ -932,6 +978,7 @@ export class EnemySquadron {
 
     barGroup.add(bg);
     barGroup.add(fill);
+    const mark = createStatusMark('K', 'enemy'); mark.position.x = -this.healthBarWidth / 2 - 1.1; barGroup.add(mark);
     barGroup.position.set(0, radius * 0.8 + 4.4, 0);
     barGroup.renderOrder = 10;
 
@@ -940,11 +987,12 @@ export class EnemySquadron {
 
   private createShieldBar(radius: number): { group: THREE.Object3D; fill: THREE.Mesh } {
     const barGroup = new THREE.Group();
+    barGroup.name = 'enemy-shield-bar';
     const bgGeom = new THREE.PlaneGeometry(this.healthBarWidth + 1.2, 0.9);
     const fillGeom = new THREE.PlaneGeometry(this.healthBarWidth, 0.58);
 
     const bgMat = new THREE.MeshBasicMaterial({ color: 0x0b1d3a, transparent: true, opacity: 0.7, depthWrite: false });
-    const fillMat = new THREE.MeshBasicMaterial({ color: 0x5ecbff, transparent: true, opacity: 0.95, depthWrite: false });
+    const fillMat = new THREE.MeshBasicMaterial({ color: 0xffc15c, transparent: true, opacity: 0.95, depthWrite: false });
 
     const bg = new THREE.Mesh(bgGeom, bgMat);
     const fill = new THREE.Mesh(fillGeom, fillMat);
@@ -952,48 +1000,15 @@ export class EnemySquadron {
 
     barGroup.add(bg);
     barGroup.add(fill);
+    const mark = createStatusMark('T', 'shield'); mark.position.x = -this.healthBarWidth / 2 - 1.1; barGroup.add(mark);
     barGroup.position.set(0, radius * 0.8 + 5.8, 0);
     barGroup.renderOrder = 11;
 
     return { group: barGroup, fill };
   }
 
-  private createHitFlash(): THREE.Sprite {
-    const material = new THREE.SpriteMaterial({
-      map: this.getHitFlashTexture(),
-      color: 0xff3a3a,
-      transparent: true,
-      opacity: 0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false
-    });
-    const sprite = new THREE.Sprite(material);
-    sprite.scale.set(19.5, 19.5, 1); // 2x larger shield flash
-    sprite.renderOrder = 40;
-    return sprite;
-  }
-
-  private getHitFlashTexture(): THREE.Texture {
-    if (this.enemyHitFlashTexture) return this.enemyHitFlashTexture;
-    const size = 64;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      const gradient = ctx.createRadialGradient(size / 2, size / 2, size * 0.1, size / 2, size / 2, size * 0.5);
-      gradient.addColorStop(0, 'rgba(255,255,255,0.95)');
-      gradient.addColorStop(0.3, 'rgba(255,70,70,0.55)');
-      gradient.addColorStop(1, 'rgba(255,70,70,0)');
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, size, size);
-    }
-    this.enemyHitFlashTexture = new THREE.CanvasTexture(canvas);
-    this.enemyHitFlashTexture.minFilter = THREE.LinearFilter;
-    this.enemyHitFlashTexture.magFilter = THREE.LinearFilter;
-    this.enemyHitFlashTexture.wrapS = this.enemyHitFlashTexture.wrapT = THREE.ClampToEdgeWrapping;
-    return this.enemyHitFlashTexture;
+  async preloadLevelTwo(): Promise<void> {
+    await this.ensurePrefabs([EnemyType.Patrol, EnemyType.Interceptor, EnemyType.AlphaWing, EnemyType.Shuttle]);
   }
 
   private async ensurePrefabs(types: EnemyType[]): Promise<void> {
@@ -1171,6 +1186,10 @@ export class EnemySquadron {
 
   getEnemyRoots(): THREE.Object3D[] {
     return this.enemies.map(e => e.root);
+  }
+
+  getCollisionRadius(root: THREE.Object3D): number {
+    return Math.max(3, (this.enemies.find(enemy => enemy.root === root)?.boundingRadius ?? 8) * .55);
   }
 
   getWaveApproachDuration(): number {

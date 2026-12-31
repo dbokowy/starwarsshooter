@@ -10,11 +10,21 @@ export const CAMERA_RIG: CameraRig = {
 
 export const PLAY_AREA: PlayArea = {
   minZ: -5000,
-  maxZ: 5200,
-  maxX: 12000,
+  maxZ: 10000,
+  maxX: 23000,
   minX: -12000,
   maxY: 5200,
   minY: -5200
+};
+
+// The dispersed level-two fleets extend well beyond the first map's limits.
+export const LEVEL_TWO_PLAY_AREA: PlayArea = {
+  ...PLAY_AREA,
+  minX: -26000,
+  maxX: 26000,
+  minY: -6500,
+  maxY: 6500,
+  maxZ: 31000
 };
 
 export const PLAYER_CONFIG: PlayerConfig = {

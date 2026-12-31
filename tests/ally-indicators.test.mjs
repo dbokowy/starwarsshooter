@@ -37,7 +37,7 @@ test('indicator identity survives the loss of the first of two deployed wingmen'
   const targets=allies.getIndicatorTargets();assert.equal(targets.length,2);assert.ok(targets.every(t=>!t.active));
   allies.setEncounter(2,3);allies.update(.05,1);
   assert.deepEqual(targets.map(t=>[t.index,t.active]),[[0,true],[1,true]]);
-  allies.takeDamage(targets[0].root,99);
+  allies.takeDamage(targets[0].root,100);
   assert.deepEqual(targets.map(t=>[t.index,t.active]),[[0,false],[1,true]]);
   allies.setEncounter(1,1);assert.ok(targets.every(t=>!t.active));
 });

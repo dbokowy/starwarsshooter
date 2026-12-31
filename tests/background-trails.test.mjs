@@ -93,3 +93,46 @@ test('distant decorative fighters emit no detached wakes and resume cleanly when
   for (let i=0; i<3; i++) { fighter.position.x += 15; trails.update(.1); }
   assert.ok(geometry.drawRange.count > 0);
 });
+
+test('arrival wakes follow steady flight, fade after arrival, and never connect respawns', () => {
+  const group=new THREE.Group(), fighter={position:new THREE.Vector3(),velocity:new THREE.Vector3(0,0,-200),alive:true,continuous:true,trailOffset:10};
+  const trails=createFighterTrails({fighters:[fighter],group}), lines=trails.group, position=lines.geometry.getAttribute('position');
+  for(let i=0;i<8;i++){fighter.position.z-=20;trails.update(.1)}
+  assert.ok(lines.geometry.drawRange.count>0);
+  for(let i=0;i<lines.geometry.drawRange.count;i++) assert.ok(position.getZ(i)>fighter.position.z, 'wake stays behind forward flight');
+  fighter.continuous=false;fighter.suppressBurst=true;
+  for(let i=0;i<10;i++){fighter.position.z-=20;trails.update(.1)}
+  assert.equal(lines.geometry.drawRange.count,0,'arrival trail fades');
+  fighter.alive=false;trails.update(.1);fighter.position.set(0,0,-5000);fighter.alive=true;fighter.continuous=true;trails.update(.1);
+  assert.equal(lines.geometry.drawRange.count,0,'a new arrival does not connect to its predecessor');
+});
+
+
+test('arrival wakes stay short and subdued even during very fast approaches', () => {
+  const group=new THREE.Group(), fighter={position:new THREE.Vector3(),velocity:new THREE.Vector3(0,0,-6000),alive:true,continuous:true,shortArrival:true,arrivalTrailAlpha:1,trailOffset:10};
+  const trails=createFighterTrails({fighters:[fighter],group}), lines=trails.group;
+  for(let i=0;i<8;i++){fighter.position.z-=300;trails.update(.05)}
+  assert.ok(lines.geometry.drawRange.count>0,'a subtle wake is still visible');
+  const points=lines.geometry.getAttribute('position'),colors=lines.geometry.getAttribute('color');
+  const start=new THREE.Vector3().fromBufferAttribute(points,0),end=new THREE.Vector3().fromBufferAttribute(points,1);
+  assert.ok(start.distanceTo(end)<=85,'wake length is bounded at high speed');
+  assert.ok(colors.getZ(0)<=.3,'arrival wake is much dimmer than the normal trail');
+});
+
+
+test('longer decorative cooldown reduces maneuver wakes without changing the default', () => {
+  function simulate(burstCooldown) {
+    const group=new THREE.Group(), fighter={position:new THREE.Vector3(),velocity:new THREE.Vector3(0,0,-150),alive:true};
+    const trails=createFighterTrails({fighters:[fighter],group,burstCooldown});let bursts=0,wasVisible=false;
+    trails.update(0);
+    for(let i=0;i<240;i++) {
+      const heading=(Math.floor(i/6)%2) ? 1 : -1;
+      fighter.velocity.set(heading*150,0,-20);fighter.position.addScaledVector(fighter.velocity,.05);
+      trails.update(.05);const visible=trails.group.geometry.drawRange.count>0;
+      if(visible&&!wasVisible)bursts++;wasVisible=visible;
+    }
+    return bursts;
+  }
+  const normal=simulate(1.35), reduced=simulate(2.7);
+  assert.ok(reduced>0 && reduced<normal*.8,`expected fewer bursts: ${reduced} vs ${normal}`);
+});

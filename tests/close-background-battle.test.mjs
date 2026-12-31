@@ -15,7 +15,7 @@ test('background X-wings merge compatible parts into instanced draws',()=>{
 test('nearby skirmish fighters move quickly and target only the opposing background side',()=>{
   const player=new THREE.Object3D(); player.position.set(0,0,40);
   const battle=createBackgroundBattle({xwing:model(),tie:model(),frigate:model(),player});
-  assert.equal(battle.fighters.length,6);
+  assert.equal(battle.fighters.length,4);
   assert.ok(battle.fighters.every(f=>f.position.distanceTo(player.position)<1200));
   const initial=battle.fighters.map(f=>f.position.clone());
   for(let t=0.05;t<=2;t+=0.05)battle.update(t,0.05);
@@ -35,7 +35,7 @@ test('only player bullets can accidentally destroy a background fighter without 
   assert.equal(battle.hitPlayerBullets(bullets,0.1),1);
   assert.equal(bullets.length,0); assert.equal(shot.parent,null);
   assert.equal(fighter.alive,false); assert.equal(destroyed.length,1);
-  assert.equal(battle.fighters.length,6,'destroying scenery does not change the active wave');
+  assert.equal(battle.fighters.length,4,'destroying scenery does not change the active wave');
   const still = new THREE.Object3D(); still.position.copy(battle.fighters[1].position); scene.add(still);
   const stillBullets = [{mesh:still,velocity:new THREE.Vector3(),life:1}];
   assert.equal(battle.hitPlayerBullets(stillBullets,0),1,'a stationary point is also checked safely');

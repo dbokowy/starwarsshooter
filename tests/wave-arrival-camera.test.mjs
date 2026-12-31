@@ -4,20 +4,21 @@ import * as THREE from 'three';
 import { WAVE_ARRIVAL_FOV, waveArrivalView } from '../src/wave-arrival-camera.js';
 import * as cameraFlow from '../src/wave-arrival-camera.js';
 
-test('level-two camera stays close to and follows the approaching formation', () => {
-  const player = new THREE.Vector3(0, 0, 0);
-  const roots = [-66, -22, 22, 66].map(x => { const root = new THREE.Object3D(); root.position.set(x, 0, -4000); return root; });
-  const first = waveArrivalView(roots, player);
-  assert.ok(first.cameraPos.distanceTo(first.lookTarget) < 400, 'camera is near the wave, not thousands of units away');
-  assert.ok(first.cameraPos.z > first.lookTarget.z, 'camera looks toward the oncoming ships');
-  assert.ok(WAVE_ARRIVAL_FOV <= 45, 'the ships receive a visible zoom');
-  const camera = new THREE.PerspectiveCamera(WAVE_ARRIVAL_FOV, 16 / 9, .1, 10000);
-  camera.position.copy(first.cameraPos); camera.lookAt(first.lookTarget); camera.updateMatrixWorld();
-  assert.ok(roots.every(root => Math.abs(root.position.clone().project(camera).x) < .9), 'formation fits in the frame');
-  roots.forEach(root => { root.position.z += 500; });
-  const moved = waveArrivalView(roots, player);
-  assert.ok(Math.abs(moved.lookTarget.z - first.lookTarget.z - 500) < .001, 'camera target follows the actual ships');
-  assert.ok(Math.abs(moved.cameraPos.z - first.cameraPos.z - 500) < .001, 'camera travels with the formation');
+test('arrival camera stays near the player while the formation approaches from the backdrop', () => {
+  const player=new THREE.Vector3(0,0,0), roots=[-66,-22,22,66].map(x=>{const r=new THREE.Object3D();r.position.set(x,0,-4000);return r;});
+  const first=waveArrivalView(roots,player), anchor=first.cameraPos.clone();
+  assert.ok(Math.abs(anchor.z - player.z - 240)<1e-8, 'the camera frames arrivals closer to the player');
+  assert.ok(anchor.distanceTo(player)<500,'camera stays near the player, not attached to the enemies');
+  assert.ok(anchor.z>player.z,'camera sees the fighters approaching the player');
+  roots.forEach(r=>r.position.z+=3000);
+  const moved=waveArrivalView(roots,player,.7,anchor);
+  assert.ok(moved.cameraPos.distanceTo(anchor)<1e-8,'camera remains fixed in world space');
+  assert.ok(moved.lookTarget.distanceTo(first.lookTarget)>2900,'aim follows the real ships');
+  const camera=new THREE.PerspectiveCamera(WAVE_ARRIVAL_FOV,16/9,.1,25000);
+  camera.position.copy(anchor);camera.lookAt(first.lookTarget);camera.updateMatrixWorld();
+  const far=roots[0].position.clone().setZ(-4000).project(camera).x;
+  const near=roots[0].position.clone().project(camera).x;
+  assert.ok(Math.abs(near)>Math.abs(far)*2,'formation grows rapidly as it approaches');
 });
 
 test('an empty wave has no arrival view', () => {
@@ -36,8 +37,11 @@ test('control returns only after camera position, aim, and field of view have se
   assert.equal(cameraFlow.flightCameraSettled(camera, desired, look.clone().add(new THREE.Vector3(1, 0, 0)), look, 70), false);
 });
 
-test('the approaching wave grows in frame over the presentation', () => {
-  const player = new THREE.Vector3(), roots = [-40, 40].map(x => { const root = new THREE.Object3D(); root.position.set(x, 0, -3000); return root; });
-  const start = waveArrivalView(roots, player, 0), end = waveArrivalView(roots, player, 1);
-  assert.ok(end.cameraPos.distanceTo(end.lookTarget) < start.cameraPos.distanceTo(start.lookTarget) * .65);
+test('the camera remains in front of an approach and returns the same anchor', () => {
+  const player=new THREE.Vector3(120,50,80), roots=[-40,40].map(x=>{const r=new THREE.Object3D();r.position.set(x,0,-3000);return r;});
+  const first=waveArrivalView(roots,player,0), anchor=first.cameraPos.clone();
+  roots.forEach(root=>root.position.z+=2200);
+  const end=waveArrivalView(roots,player,1,anchor);
+  assert.ok(end.cameraPos.distanceTo(anchor)<1e-9,'camera does not travel with the wave');
+  assert.ok(end.cameraPos.distanceTo(end.lookTarget)<first.cameraPos.distanceTo(first.lookTarget)*.4,'ships approach the fixed camera');
 });

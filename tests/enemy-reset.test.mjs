@@ -5,6 +5,49 @@ import { createServer } from 'vite';
 import { readFileSync } from 'node:fs';
 import { updateEnemyVisuals } from '../src/enemy-visuals.js';
 
+test('free flight hides and freezes active enemies and clears hostile shots without losing their state', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const scene = new THREE.Scene(), squad = new EnemySquadron({}, scene, '', {}, false);
+    const model = new THREE.Group(); model.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1), new THREE.MeshBasicMaterial()));
+    squad.prefabs[EnemyType.Fighter] = { scene: model, size: new THREE.Vector3(12,12,12) };
+    squad.ensurePrefabs = async () => {}; squad.createHitFlash = () => new THREE.Sprite();
+    const player = { root: new THREE.Object3D() };
+    await squad.reset(1, player); squad.setActive(true);
+    const enemy = squad.enemies[0], health = enemy.health, position = enemy.root.position.clone();
+    const shot = new THREE.Object3D(); scene.add(shot); squad.bullets.push({ mesh: shot });
+    squad.setFreeFlight(true);
+    assert.equal(enemy.root.visible, false); assert.equal(squad.getAllyTargets().length, 0);
+    assert.equal(squad.bullets.length, 0); assert.equal(shot.parent, null);
+    squad.update(.5, player, new THREE.PerspectiveCamera(), [], 1000, () => {}, () => {}, false);
+    assert.ok(enemy.root.position.equals(position)); assert.equal(enemy.health, health);
+    squad.setFreeFlight(false); squad.setActive(true);
+    assert.equal(enemy.root.visible, true); assert.equal(squad.getAllyTargets().length, 1);
+    assert.equal(enemy.health, health);
+  } finally { await server.close(); }
+});
+
+test('arrival presentation advances enemies without firing or resolving hits', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
+  try {
+    const { EnemySquadron, EnemyType } = await server.ssrLoadModule('/src/enemy.ts');
+    const squad = new EnemySquadron({}, new THREE.Scene(), '', {}, false);
+    const model = new THREE.Group(); model.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1), new THREE.MeshBasicMaterial()));
+    squad.prefabs[EnemyType.Fighter] = { scene: model, size: new THREE.Vector3(12,12,12) };
+    squad.ensurePrefabs = async () => {}; squad.createHitFlash = () => new THREE.Sprite();
+    const player = { root: new THREE.Object3D() };
+    await squad.reset(1, player); squad.setActive(true);
+    let combatCalls = 0;
+    for (const method of ['tryShoot', 'updateBullets', 'handleEnemyHitsPlayer', 'handleEnemyHitsAllies', 'handlePlayerHitsEnemies']) squad[method] = () => { combatCalls++; };
+    squad.update(.5, player, new THREE.PerspectiveCamera(), [], 1000, () => {}, () => {}, false, [], false, () => {}, true);
+    assert.ok(squad.enemies[0].approachProgress > 0, 'formation keeps flying during the presentation');
+    assert.equal(combatCalls, 0, 'combat and projectile collision stay paused');
+    squad.update(.1, player, new THREE.PerspectiveCamera(), [], 1100, () => {}, () => {}, false);
+    assert.ok(combatCalls > 0, 'combat resumes afterwards');
+  } finally { await server.close(); }
+});
+
 test('destroyed active enemies request the brighter cloud flash', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
   try {
@@ -178,6 +221,7 @@ test('active level-two enemies leave intermittent acceleration wakes that clear 
     await squad.reset(1, player, undefined, 0, false, EnemyType.Patrol, true);
     squad.setActive(true);
     squad.enemies[0].root.position.set(0,0,-200);
+    squad.enemies[0].approachProgress = 1;
     let speed = 80;
     squad.updateMovement = e => { e.velocity.set(0,0,-speed); e.root.position.z -= speed * .05; };
     squad.updateOrientation = () => {}; squad.updateHitFlash = () => {}; squad.tryShoot = () => {};
@@ -285,7 +329,7 @@ test('level-two waves emerge visibly from the Death Star surface and reach the p
       assert.equal(enemy.model.children[0].material.fog, false, 'distant fighters remain visible through scene fog');
       assert.equal(originalMaterial.fog, true, 'the shared first-level prefab is unchanged');
       const formerDuration = THREE.MathUtils.clamp(start.clone().sub(enemy.approachOffset).distanceTo(player.root.position) / 350, 5, 9);
-      assert.ok(Math.abs(enemy.approachDuration - formerDuration / 4) < 1e-8, 'level-two approach is twice as fast as before');
+      assert.ok(Math.abs(enemy.approachDuration - formerDuration / 4 / 1.1) < 1e-8, 'level-two approach is ten percent faster');
       assert.equal(squad.getWaveApproachDuration(), enemy.approachDuration, 'camera timing follows the actual wave duration');
       squad.updateMovement(enemy, enemy.approachDuration / 2, player.root.position, [], false, true);
       assert.ok(Math.abs(enemy.approachProgress - .5) < 1e-8, 'half the new duration reaches half the approach');
@@ -295,8 +339,8 @@ test('level-two waves emerge visibly from the Death Star surface and reach the p
       assert.ok(enemy.root.position.distanceTo(player.root.position) < 250);
     }
     assert.equal(await squad.reset(1, player, undefined, 0, false, EnemyType.Patrol), true);
-    assert.equal(squad.enemies[0].approachDuration, 3, 'level-one approach timing is unchanged');
-    assert.equal(squad.getWaveApproachDuration(), 3, 'the duration also reflects the first level');
+    assert.ok(Math.abs(squad.enemies[0].approachDuration - 3 / 1.1) < 1e-8, 'level-one approach is ten percent faster');
+    assert.ok(Math.abs(squad.getWaveApproachDuration() - 3 / 1.1) < 1e-8, 'the duration also reflects the first level');
   } finally { await server.close(); }
 });
 
@@ -432,4 +476,81 @@ test('destroying an active enemy reports its position, scale and motion to the d
     squad.destroyEnemy({root,boundingRadius:7,velocity});
     assert.equal(events.length,1);assert.deepEqual(events[0].position.toArray(),[12,45,-120]);assert.equal(events[0].radius,7);assert.deepEqual(events[0].velocity.toArray(),[2,3,-4]);
   } finally {await server.close();}
+});
+
+test('arriving wave fighters leave bounded blue wakes on both levels during their presentation', async () => {
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});
+  try {
+    const {EnemySquadron,EnemyType}=await server.ssrLoadModule('/src/enemy.ts');
+    for (const secondLevel of [false,true]) {
+      const scene=new THREE.Scene(), squad=new EnemySquadron({},scene,'',{},false), model=new THREE.Group();
+      model.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial()));
+      squad.prefabs[EnemyType.Fighter]={scene:model,size:new THREE.Vector3(12,12,12)};
+      squad.ensurePrefabs=async()=>{};squad.createHitFlash=()=>new THREE.Sprite();
+      const player={root:new THREE.Object3D()}, camera=new THREE.PerspectiveCamera(70,1,.1,10000);
+      camera.position.set(0,0,secondLevel?0:900);camera.lookAt(0,0,secondLevel?-1000:0);camera.updateMatrixWorld(true);
+      await squad.reset(1,player,undefined,0,false,EnemyType.Fighter,secondLevel,secondLevel?{center:new THREE.Vector3(0,0,-1400),radius:700}:undefined);
+      squad.setActive(true);let visible=0, verifiedColor=false;
+      for(let i=0;i<30 && squad.enemies[0].approachProgress<.95;i++) {
+        squad.update(.05,player,camera,[],i*50,()=>{},()=>{},false,[],secondLevel,()=>{},true);
+        const lines=scene.getObjectByName('enemy-combat-trails');if(!lines)continue;
+        assert.ok(lines.geometry.drawRange.count<=16*16,'one bounded shared trail pool');
+        if(lines.geometry.drawRange.count){visible++;const color=lines.geometry.getAttribute('color');verifiedColor ||= color.getZ(0)>color.getX(0)*1.1;}
+      }
+      assert.ok(visible>=3 && verifiedColor,`level ${secondLevel?2:1}: visible blue arrival trails, got ${visible}`);
+      assert.equal(squad.enemies[0].velocity.length(),0,'arrival physics velocity is unchanged');
+      await squad.reset(0,player);assert.equal(scene.getObjectByName('enemy-combat-trails').geometry.drawRange.count,0,'reset removes arrival trails');
+    }
+  } finally {await server.close()}
+});
+
+test('first-level formation launches beside its original distant destroyer slightly faster', async () => {
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});
+  try {
+    const {EnemySquadron,EnemyType}=await server.ssrLoadModule('/src/enemy.ts');
+    const scene=new THREE.Scene(),squad=new EnemySquadron({},scene,'',{},false),model=new THREE.Group(),original=new THREE.MeshBasicMaterial({fog:true});
+    model.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1),original));squad.prefabs[EnemyType.Fighter]={scene:model,size:new THREE.Vector3(12,12,12)};
+    squad.ensurePrefabs=async()=>{};squad.createHitFlash=()=>new THREE.Sprite();
+    const player={root:new THREE.Object3D()},origin=new THREE.Vector3(20000,-120,7000);
+    await squad.reset(2,player,origin,0,false);
+    for(const enemy of squad.enemies) {
+      assert.ok(enemy.approachStart.distanceTo(origin)<130,'every fighter begins beside the destroyer');
+      assert.ok(Math.abs(enemy.approachDuration - 3 / 1.1) < 1e-8);
+      assert.ok(enemy.approachStart.distanceTo(player.root.position)/enemy.approachDuration>6000,'flight covers the original long distance quickly');
+      assert.equal(enemy.model.children[0].material.fog,false,'distant arrivals remain visible through space fog');
+    }
+    assert.equal(original.fog,true,'shared prefab remains unchanged');
+  } finally {await server.close()}
+});
+
+
+test('arriving fighters and shuttle face the wave camera throughout the approach', async () => {
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});
+  try {
+    const {EnemySquadron,EnemyType}=await server.ssrLoadModule('/src/enemy.ts');
+    const {waveArrivalView}=await import('../src/wave-arrival-camera.js');
+    for (const secondLevel of [false,true]) {
+      const scene=new THREE.Scene(), squad=new EnemySquadron({},scene,'',{},false), model=new THREE.Group();
+      model.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial()));
+      for(const type of Object.values(EnemyType)) squad.prefabs[type]={scene:model,size:new THREE.Vector3(12,12,12)};
+      squad.ensurePrefabs=async()=>{};squad.createHitFlash=()=>new THREE.Sprite();
+      const player={root:new THREE.Object3D()}, camera=new THREE.PerspectiveCamera(70,1,.1,25000);
+      await squad.reset(2,player,secondLevel?undefined:new THREE.Vector3(20000,-120,7000),1,false,EnemyType.Fighter,secondLevel,secondLevel?{center:new THREE.Vector3(0,0,-8000),radius:4000}:undefined,secondLevel);
+      for(const enemy of squad.enemies) {
+        const heading=new THREE.Vector3(0,0,-1).applyQuaternion(enemy.root.quaternion);
+        assert.ok(heading.dot(enemy.approachTarget.clone().sub(enemy.approachStart).normalize())>.99,'models start facing the direction of their approach');
+      }
+      camera.position.copy(waveArrivalView(squad.getEnemyRoots(),player.root.position).cameraPos);camera.updateMatrixWorld(true);
+      squad.setActive(true);
+      for(let i=0;i<30 && squad.enemies[0].approachProgress<.94;i++) {
+        squad.update(.05,player,camera,[],i*50,()=>{},()=>{},false,[],secondLevel,()=>{},true);
+        for(const enemy of squad.enemies) {
+          const heading=new THREE.Vector3(0,0,-1).applyQuaternion(enemy.root.quaternion);
+          const towardCamera=camera.position.clone().sub(enemy.root.position).normalize();
+          assert.ok(heading.dot(towardCamera)>.995,`level ${secondLevel?2:1}: ship faces camera during arrival`);
+          assert.ok(new THREE.Vector3(0,1,0).applyQuaternion(enemy.root.quaternion).y>.9,'the ships stay upright');
+        }
+      }
+    }
+  } finally {await server.close()}
 });

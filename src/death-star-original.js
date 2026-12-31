@@ -1,5 +1,15 @@
 ﻿import * as THREE from 'three';
 
+export const DEATH_STAR_REFERENCE_POSITION = new THREE.Vector3(0, -1800, -8500);
+
+// Position the original model half a scaled height above its reference point.
+export function placeDeathStarBackdrop(backdrop, modelSize, radius) {
+  const dimension = Math.max(modelSize.x, modelSize.y, modelSize.z);
+  if (!Number.isFinite(dimension) || dimension <= 0) throw new Error('Empty Death Star model');
+  backdrop.position.copy(DEATH_STAR_REFERENCE_POSITION);
+  backdrop.position.y += modelSize.y * (2 * radius / dimension) * 0.5;
+}
+
 // Adjust only the presentation of this model after tone mapping and color
 // conversion. Equal channel scaling preserves its hue and source textures.
 function increaseStationContrast(material) {

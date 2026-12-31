@@ -30,45 +30,38 @@ export function createDebrisField({ models, player, camera, origin: startPositio
   const group = new THREE.Group(); group.name = 'battle-debris'; group.visible = false;
   group.userData.playerCollision = true;
   const random = randomGenerator(seed), origin = startPosition.clone();
-  const instances = [], meshes = [], perType = [], maxVisible = 3, maxTotal = mobile ? 16 : 24;
+  const instances = [], meshes = [], perType = [], maxVisible = 8, maxTotal = mobile ? 60 : 96;
   const maxRenderDistance = 8000, hazardPriorityDistance = 1250;
-  const firstLanes = [[-95, -42, -270], [100, 45, -280], [-130, 62, -360], [140, -60, -480]];
   const rand = (min, max) => min + random() * (max - min);
-
+  // Keep the starting approach clear; the field itself is anchored to the wreck.
+  const approach = new THREE.Line3(origin, origin.clone().add(new THREE.Vector3(-.446, 0, -.895).multiplyScalar(260)));
+  const approachClosest = new THREE.Vector3();
   DEBRIS_MODELS.forEach((spec, typeIndex) => {
-    const entries = [];
-    for (let i = 0; i < 10; i++) {
-      let x, y, z;
-      if (i === 0) {
-        const lane = firstLanes[typeIndex % firstLanes.length];
-        x = lane[0] + rand(-30, 30); y = lane[1] + rand(-25, 25); z = lane[2] + rand(-100, 100);
-      } else if (i === 1) {
-        z = -rand(220, 800); x = rand(-.68, .68) * -z; y = rand(-.35, .35) * -z;
-        if (typeIndex % 2 === 0) z = -z;
-      } else if (i === 2 || i === 3) {
-        // A denser pocket beside the damaged hull can be seen during a flyby.
-        const offset = new THREE.Vector3(-700 + rand(-500, 500), 850 + rand(-250, 250), -1150 + rand(-300, 300)).applyEuler(DESTROYED_CAPITAL_ROTATION);
-        const world = DESTROYED_CAPITAL_POSITION.clone().add(offset);
-        x = world.x - origin.x; y = world.y - origin.y; z = world.z - origin.z;
-      } else {
-        // Different distances from the hull form a three-dimensional field.
-        // The first two pieces also stay near the starting side of this field.
-        const angle = rand(0, Math.PI * 2), shell = rand(1.05, 1.65);
-        const offset = new THREE.Vector3(rand(-.48, .48) * DESTROYED_CAPITAL_LENGTH,
-          Math.cos(angle) * DESTROYED_CAPITAL_LENGTH * .135 * shell,
-          Math.sin(angle) * DESTROYED_CAPITAL_LENGTH * .21 * shell).applyEuler(DESTROYED_CAPITAL_ROTATION);
-        const world = DESTROYED_CAPITAL_POSITION.clone().add(offset);
-        if (world.distanceTo(origin) < 150) world.addScaledVector(world.clone().sub(origin).normalize(), 180);
-        x = world.x - origin.x; y = world.y - origin.y; z = world.z - origin.z;
+    const entries = [], phase = rand(0, Math.PI * 2);
+    const count = spec.key === 'textured-field' ? 34 : 27;
+    const largeCount = spec.key === 'truss-frame' ? 4 :
+      (spec.key === 'x-wing' || spec.key === 'debris-plating' ? 3 : (spec.key === 'laser-turret' ? 2 : 0));
+    const largeIndices = new Set(Array.from({ length: largeCount }, (_, index) => Math.floor(index * count / largeCount)));
+    for (let i = 0; i < count; i++) {
+      const large = largeIndices.has(i);
+      const size = large ? rand(130, 230) : rand(spec.minSize, spec.maxSize);
+      let position;
+      for (let attempt = 0; attempt < 250; attempt++) {
+        // A broken, irregular shell follows the hull's long axis. Stratifying
+        // the angle makes every asset type appear on both sides of the ship.
+        const angle = phase + (i + rand(.08, .92)) / count * Math.PI * 2;
+        const shell = rand(.9, 1.15);
+        const local = new THREE.Vector3(rand(-.52, .52) * DESTROYED_CAPITAL_LENGTH,
+          Math.cos(angle) * DESTROYED_CAPITAL_LENGTH * .19 * shell,
+          Math.sin(angle) * DESTROYED_CAPITAL_LENGTH * .32 * shell);
+        const candidate = local.applyEuler(DESTROYED_CAPITAL_ROTATION).add(DESTROYED_CAPITAL_POSITION);
+        if (approach.closestPointToPoint(candidate, true, approachClosest).distanceTo(candidate) <= size + 45) continue;
+        if (instances.some(other => other.position.distanceTo(candidate) < Math.max(55, (other.size + size) * .55 + 20))) continue;
+        position = candidate; break;
       }
-      const facing = i === 0 && (spec.key === 'tie-wing' || spec.key === 'x-wing');
-      const position = origin.clone().add(new THREE.Vector3(x, y, z));
-      if (i < 2) {
-        const fromWreck = position.clone().sub(DESTROYED_CAPITAL_POSITION);
-        if (fromWreck.lengthSq() > 3400 ** 2) position.copy(DESTROYED_CAPITAL_POSITION).add(fromWreck.setLength(3400));
-      }
-      const item = { key: spec.key, clustered: true, position, size: rand(spec.minSize, spec.maxSize),
-        rotation: new THREE.Euler(rand(facing ? -.3 : -Math.PI, facing ? .3 : Math.PI), rand(facing ? -.3 : -Math.PI, facing ? .3 : Math.PI), rand(-Math.PI, Math.PI)),
+      if (!position) throw new Error('Unable to place spaced wreck debris');
+      const item = { key: spec.key, clustered: true, large, position, size,
+        rotation: new THREE.Euler(rand(-Math.PI, Math.PI), rand(-Math.PI, Math.PI), rand(-Math.PI, Math.PI)),
         spin: new THREE.Vector3(rand(-.025, .025), rand(-.03, .03), rand(-.025, .025)) };
       entries.push(item); instances.push(item);
     }
@@ -84,6 +77,8 @@ export function createDebrisField({ models, player, camera, origin: startPositio
     root.traverse(node => { if (node.isMesh && !node.isSkinnedMesh) parts.push(node); });
     if (parts.length !== 1 || Array.isArray(parts[0].material)) throw new Error(`Expected one static debris mesh: ${key}`);
     const part = parts[0], bounds = new THREE.Box3().setFromObject(root);
+    if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+    fleet.localBounds = part.geometry.boundingBox.clone();
     const center = bounds.getCenter(new THREE.Vector3()), dimensions = bounds.getSize(new THREE.Vector3());
     const longest = Math.max(dimensions.x, dimensions.y, dimensions.z);
     if (!Number.isFinite(longest) || longest <= 0) throw new Error(`Empty debris model: ${key}`);
@@ -108,6 +103,8 @@ export function createDebrisField({ models, player, camera, origin: startPositio
   const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), matrix = new THREE.Matrix4(), final = new THREE.Matrix4();
   const sphere = new THREE.Sphere(), rotation = new THREE.Quaternion(), euler = new THREE.Euler(), scale = new THREE.Vector3(), cameraPosition = new THREE.Vector3();
   const segment = new THREE.Line3(), closest = new THREE.Vector3();
+  const localStart = new THREE.Vector3(), localEnd = new THREE.Vector3(), localDirection = new THREE.Vector3();
+  const localBox = new THREE.Box3(), localRay = new THREE.Ray(), localHit = new THREE.Vector3();
   const candidates = [];
   let rendered = [], previousRendered = [];
   function update(time = 0) {
@@ -121,6 +118,7 @@ export function createDebrisField({ models, player, camera, origin: startPositio
       fleet.selected.length = 0;
       if (!fleet.mesh) continue;
       for (const item of fleet.entries) {
+        if (item.destroyed) continue;
         const playerDistanceSquared = item.position.distanceToSquared(player.position);
         const distanceSquared = item.position.distanceToSquared(cameraPosition);
         if (distanceSquared >= maxRenderDistance * maxRenderDistance) continue;
@@ -135,7 +133,9 @@ export function createDebrisField({ models, player, camera, origin: startPositio
     candidates.sort((a, b) => {
       const aNear = a.playerDistanceSquared < hazardPriorityDistance ** 2;
       const bNear = b.playerDistanceSquared < hazardPriorityDistance ** 2;
-      return aNear !== bNear ? (aNear ? -1 : 1) : (aNear ? a.playerDistanceSquared - b.playerDistanceSquared : a.distanceSquared - b.distanceSquared);
+      if (aNear !== bNear) return aNear ? -1 : 1;
+      if (!aNear && a.large !== b.large) return a.large ? -1 : 1;
+      return aNear ? a.playerDistanceSquared - b.playerDistanceSquared : a.distanceSquared - b.distanceSquared;
     });
     let total = 0;
     for (const item of candidates) {
@@ -154,24 +154,43 @@ export function createDebrisField({ models, player, camera, origin: startPositio
         rotation.setFromEuler(euler); scale.setScalar(item.size * fade);
         matrix.compose(item.position, rotation, scale); final.multiplyMatrices(matrix, fleet.normalized);
         fleet.mesh.setMatrixAt(visible++, final);
+        if (!item.collisionInverse) item.collisionInverse = new THREE.Matrix4();
+        item.collisionInverse.copy(final).invert();
         rendered.push(item);
       }
       fleet.mesh.count = visible; fleet.mesh.instanceMatrix.needsUpdate = true;
     }
   }
-  function hitPlayer(from, to, radius) {
+  function hitAgainst(list, from, to, radius) {
     if (!group.visible) return null;
     segment.set(from, to);
     const stationary = from.distanceToSquared(to) < 1e-10;
     // Only the preceding rendered frame can contain hazards the player saw.
-    for (const item of previousRendered) {
+    for (const item of list) {
+      if (item.destroyed) continue;
       const hitRadius = radius + item.size * .35;
       if (stationary) closest.copy(to); else segment.closestPointToPoint(item.position, true, closest);
-      if (closest.distanceToSquared(item.position) <= hitRadius * hitRadius) return item;
+      // Cheap broad phase, then an oriented box derived from the actual mesh bounds.
+      if (closest.distanceToSquared(item.position) > (hitRadius + item.size * .6) ** 2) continue;
+      localStart.copy(from).applyMatrix4(item.collisionInverse); localEnd.copy(to).applyMatrix4(item.collisionInverse);
+      const e = item.collisionInverse.elements;
+      const scale = Math.max(Math.hypot(e[0],e[1],e[2]),Math.hypot(e[4],e[5],e[6]),Math.hypot(e[8],e[9],e[10]));
+      localBox.copy(item.fleet.localBounds).expandByScalar(radius * scale);
+      if (localBox.containsPoint(localStart) || localBox.containsPoint(localEnd)) return item;
+      const length = localDirection.subVectors(localEnd,localStart).length();
+      if (length > 1e-10) {
+        localRay.set(localStart,localDirection.multiplyScalar(1 / length));
+        if (localRay.intersectBox(localBox,localHit) && localHit.distanceToSquared(localStart) <= length * length) return item;
+      }
     }
     return null;
   }
-  return { group, meshes, instances, addModel, update, hitPlayer, get renderedInstances() { return rendered; } };
+  return { group, meshes, instances, addModel, update,
+    destroy(item) { if (!instances.includes(item) || item.destroyed) return false; item.destroyed = true; return true; },
+    restore() { for (const item of instances) item.destroyed = false; },
+    hitPlayer: (from, to, radius) => hitAgainst(previousRendered, from, to, radius),
+    hitSegment: (from, to, radius = 0) => hitAgainst(rendered, from, to, radius),
+    get renderedInstances() { return rendered; } };
 }
 
 // Models are requested only after level two starts and then reused on return.
@@ -214,6 +233,8 @@ export function createDebrisController({ loader, scene, player, camera, assetPat
     return loading;
   }
   return { getModel, setActive, update: time => { if (active && field) field.update(time); },
+    destroy: item => !!(active && field?.destroy(item)), restore: () => field?.restore(),
     hitPlayer: (from, to, radius) => active && field ? field.hitPlayer(from, to, radius) : null,
+    hitSegment: (from, to, radius = 0) => active && field ? field.hitSegment(from, to, radius) : null,
     get field() { return field; } };
 }

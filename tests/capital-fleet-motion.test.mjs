@@ -7,18 +7,19 @@ import { LEVEL_TWO_CAPITAL_LAYOUT as layout, createImperialCapitalShips, createB
 
 const all = () => [...layout.imperial.map((s,i)=>({...s,id:`imperial-${i}`})),
   ...layout.frigates.map((s,i)=>({...s,id:`frigate-${i}`})),...layout.additional.map(s=>({...s,id:s.key}))];
-const cruiseSpeed = 4.6 * 26.0869565217 * .125 * .7;
+const cruiseSpeed = 4.6 * 26.0869565217 * .16;
 
-test('capital ships cruise 30 percent slower than before', () => {
-  assert.equal(typeof fleetMotion.capitalFleetSpeed, 'function');
-  const maximumCruise = 4.6 * 26.0869565217;
-  const speed = fleetMotion.capitalFleetSpeed(4.6, 26.0869565217);
-  assert.ok(Math.abs(speed / maximumCruise - .0875) < 1e-10);
+test('capital ships fly at sixteen percent of maximum non-boost cruise speed, independent of the player', () => {
+  const maxCruiseSpeed = 4.6 * 26.0869565217;
+  assert.ok(Math.abs(fleetMotion.capitalFleetSpeed(maxCruiseSpeed) - 19.2) < 1e-8);
+  assert.equal(fleetMotion.capitalFleetSpeed(NaN), 0);
   const entry = all()[0], position = entry.position.clone();
-  const motion = createCapitalFleetMotion([entry], speed);
+  const motion = createCapitalFleetMotion([entry], fleetMotion.capitalFleetSpeed(maxCruiseSpeed));
   motion.register({id:entry.id,position,quaternion:new THREE.Quaternion(),forward:new THREE.Vector3(0,0,1),onUpdate:()=>{}});
-  const before = position.clone(); motion.update(.1);
-  assert.ok(Math.abs(position.distanceTo(before) / .1 - speed) < .001);
+  for (const playerSpeed of [4.6, 120, 180, 0, 60]) {
+    const before = position.clone(); motion.update(.1);
+    assert.ok(Math.abs(position.distanceTo(before) / .1 - 19.2) < 1e-6, `fixed cruise while player moves at ${playerSpeed}`);
+  }
 });
 
 test('all capital ships fly forward at their cruise speed with gentle pitch and inertia', () => {
@@ -72,15 +73,19 @@ test('yaw and pitch never add a roll around the ship bow', () => {
   }
 });
 
-test('opposing capital ships brake smoothly to keep a safe gap', () => {
+test('opposing capital ships steer gently to retain clearance without changing speed', () => {
   const entries=[{id:'a',position:new THREE.Vector3(-1000,0,0),size:200},{id:'b',position:new THREE.Vector3(1000,0,0),size:200}];
-  const motion=createCapitalFleetMotion(entries,cruiseSpeed), ships=entries.map(e=>({position:e.position.clone(),quaternion:new THREE.Quaternion()}));
+  const speed=19.2, motion=createCapitalFleetMotion(entries,speed), ships=entries.map(e=>({position:e.position.clone(),quaternion:new THREE.Quaternion()}));
   motion.register({id:'a',...ships[0],forward:new THREE.Vector3(1,0,0),onUpdate:()=>{}});
   motion.register({id:'b',...ships[1],forward:new THREE.Vector3(-1,0,0),onUpdate:()=>{}});
-  let prior=cruiseSpeed,maxChange=0;
-  for(let n=0;n<3500;n++){const before=ships[0].position.clone();motion.update(.1);const actual=ships[0].position.distanceTo(before)/.1;maxChange=Math.max(maxChange,Math.abs(actual-prior));prior=actual;
-    assert.ok(ships[0].position.distanceTo(ships[1].position)>=220,'ships retain their clearance');}
-  assert.ok(maxChange < .2,'the reduction in speed is gradual');
+  let previous=null, maxTurn=0;
+  for(let n=0;n<3500;n++){
+    const before=ships.map(s=>s.position.clone());motion.update(.1);
+    for(let i=0;i<ships.length;i++) assert.ok(Math.abs(ships[i].position.distanceTo(before[i])/.1-speed)<1e-7, 'speed is constant');
+    const heading=ships[0].position.clone().sub(before[0]).normalize();if(previous)maxTurn=Math.max(maxTurn,previous.angleTo(heading));previous=heading;
+    assert.ok(ships[0].position.distanceTo(ships[1].position)>=220,'ships retain their clearance');
+  }
+  assert.ok(maxTurn<THREE.MathUtils.degToRad(.2),'avoidance turns smoothly');
 });
 
 test('separate flight paths keep every large hull apart and clear of the Death Star and flight corridor', () => {

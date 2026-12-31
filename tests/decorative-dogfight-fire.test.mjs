@@ -124,3 +124,15 @@ for (const [name, create] of [
   assert.ok(destroyed.length > 0 && destroyed.length <= 30, 'explosions are bounded');
   assert.equal(player.position.length(), 0, 'background combat does not affect the player');
 });
+
+
+test('all nearby fighters can exchange fire with their assigned opponent', () => {
+  const player=new THREE.Object3D(),battle=createBackgroundBattle({player,xwing:model(),tie:model(),frigate:model()});
+  const [rebelA,rebelB,tieA,tieB]=battle.fighters;
+  rebelA.position.set(0,0,0);tieA.position.set(0,0,-100);rebelB.position.set(300,0,0);tieB.position.set(300,0,-100);
+  for(const fighter of [rebelA,rebelB])fighter.velocity.set(0,0,-100);
+  for(const fighter of [tieA,tieB])fighter.velocity.set(0,0,100);
+  const seen=new Set();
+  for(let i=0;i<200;i++) {battle.update(i*.05,0);battle.shots.forEach((shot,index)=>{if(shot.visible)seen.add(index)});}
+  assert.deepEqual([...seen].sort(),[0,1,2,3], 'both pilots on both sides get a firing opportunity');
+});

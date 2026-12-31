@@ -124,7 +124,6 @@ test('off-screen fighters remain active but do not consume visible instances', (
   const xwings = battle.fighters.filter(f => f.side === 'rebel');
   xwings[0].position.copy(start).add(new THREE.Vector3(0, 0, -300));
   xwings[1].position.copy(start).add(new THREE.Vector3(2000, 0, -300));
-  xwings[2].position.copy(start).add(new THREE.Vector3(0, 0, 300));
   battle.update(1, 0);
   const mesh = battle.group.children.find(child => child.isInstancedMesh);
   assert.equal(mesh.count, 1);

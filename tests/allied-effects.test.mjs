@@ -23,6 +23,12 @@ test('allied engines reuse the player flames and independent copies of its trail
     assert.equal(trails.length, 4); assert.equal(flames.length, 4);
     trails.forEach((trail, i) => {assert.equal(trail.geometry, player.wingTrails[i].geometry);assert.notEqual(trail.material, player.wingTrails[i].material);assert.ok(trail.visible && trail.material.opacity > 0);});
     flames.forEach((flame, i) => {assert.ok(flame.position.equals(offsets[i]));assert.ok(flame.children.some(node => node.isPoints));});
+    effects.update(110, 1, .05, {engineIndex:1,intensity:1});
+    const failed=flames[1].children[1].material.color;
+    assert.ok(failed.r > failed.b * 1.5, 'the damaged engine briefly turns red');
+    effects.reset();
+    assert.ok(flames[1].children[1].material.color.b > flames[1].children[1].material.color.r, 'reset restores the normal exhaust');
+    effects.update(110, 1);
     const spark = flames[0].children.find(node => node.isPoints);
     const snapshot = Array.from(spark.geometry.attributes.position.array), originalScale = flames[0].scale.clone();
     effects.update(110, 1);

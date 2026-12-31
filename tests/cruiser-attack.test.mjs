@@ -1,0 +1,83 @@
+﻿import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import * as THREE from 'three';
+import { createCruiserAttack } from '../src/cruiser-attack.js';
+
+function setup(random = () => .5) {
+  const scene = new THREE.Scene(), player = new THREE.Object3D();
+  const destroyer = new THREE.Mesh(new THREE.BoxGeometry(200, 100, 150), new THREE.MeshBasicMaterial());
+  destroyer.position.set(0,0,-1000); scene.add(destroyer); scene.updateMatrixWorld(true);
+  const asteroids = [], hits = [], warnings = [];
+  const attack = createCruiserAttack({ scene, player, getDestroyer: () => destroyer, getAsteroids: () => asteroids,
+    onPlayerHit: () => hits.push('player'), onAsteroidHit: ast => { hits.push(ast); asteroids.splice(asteroids.indexOf(ast), 1); },
+    onWarning: visible => warnings.push(visible), random });
+  return {scene, player, destroyer, asteroids, hits, warnings, attack};
+}
+
+test('the first-level cruiser fires two paired volleys from distinct hull points', () => {
+  const f=setup(),events=[]; f.attack.onVolley = event => events.push(event);
+  for(let i=0;i<600 && events.length<2;i++) f.attack.update(.05,{enabled:true,previousPlayerPosition:f.player.position});
+  assert.equal(events.length,2);
+  assert.ok(events.every(e=>e.shots.length===2),'each volley contains two bolts');
+  assert.ok(events[1].time-events[0].time>=.2 && events[1].time-events[0].time<=.5,'second pair follows promptly');
+  assert.ok(events[0].shots.every(a=>events[1].shots.every(b=>a.start.distanceTo(b.start)>1)),'the second volley has different muzzles');
+});
+
+test('cruiser shots are sparse, originate on its hull, and travel without homing', () => {
+  const f = setup();
+  for(let i=0;i<150;i++) f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position});
+  assert.equal(f.attack.shot.active,false,'no shot before 16 seconds');
+  for(let i=0;i<120&&!f.attack.shot.active;i++) f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position});
+  const shot=f.attack.shot; assert.ok(shot.active); assert.ok(Math.abs(shot.start.z - (-925)) < .01, 'muzzle is on the visible surface');
+  assert.ok(shot.target.distanceTo(f.player.position) >= 60, 'most shots deliberately aim well away from the player');
+  const direction=shot.direction.clone(); f.player.position.x += 120; f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position});
+  assert.ok(shot.direction.equals(direction),'the projectile does not track the player');
+  assert.equal(f.attack.group.children.length,4,'four reusable projectiles');
+  assert.ok(f.attack.group.children.every(node=>node.children.length===2),'each projectile has a core and glow');
+});
+
+test('a direct hit is reported once, and swept collision cannot tunnel through the player', () => {
+  const f=setup(); assert.ok(f.attack.fireAt(f.player.position));
+  for(let i=0;i<10;i++) f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position});
+  assert.deepEqual(f.hits,['player']); assert.equal(f.attack.shot.active,false);
+});
+
+test('the nearest asteroid intercepts a shot before the player and is removed only once', () => {
+  const f=setup(), asteroid={mesh:new THREE.Object3D(),radius:20}; asteroid.mesh.position.set(0,0,-500); f.asteroids.push(asteroid);
+  assert.ok(f.attack.fireAt(f.player.position));
+  for(let i=0;i<10;i++) f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position});
+  assert.deepEqual(f.hits,[asteroid]); assert.equal(f.asteroids.length,0); assert.equal(f.attack.shot.active,false);
+});
+
+test('moving players are tested by relative swept motion and close misses remain safe', () => {
+  const f=setup(); assert.ok(f.attack.fireAt(f.player.position));
+  for(let i=0;i<3;i++) f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position});
+  const old=f.player.position.clone().set(-20,0,-100); f.player.position.set(20,0,-100);
+  f.attack.update(.1,{enabled:true,previousPlayerPosition:old});
+  assert.deepEqual(f.hits,['player']);
+  const g=setup(); assert.ok(g.attack.fireAt(g.player.position)); g.player.position.x=30;
+  for(let i=0;i<10;i++) g.attack.update(.1,{enabled:true,previousPlayerPosition:g.player.position});
+  assert.deepEqual(g.hits,[]);
+});
+
+test('presentation pauses the shot, and disabling level one clears it and the warning', () => {
+  const f=setup(); assert.ok(f.attack.fireAt(f.player.position)); const p=f.attack.shot.position.clone();
+  f.attack.update(.1,{enabled:true,paused:true,previousPlayerPosition:f.player.position});
+  assert.ok(f.attack.shot.position.equals(p)); assert.deepEqual(f.hits,[]);
+  f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position}); assert.ok(!f.attack.shot.position.equals(p));
+  f.attack.update(.1,{enabled:false}); assert.equal(f.attack.shot.active,false); assert.equal(f.attack.group.visible,false);
+  assert.equal(f.warnings.at(-1),false);
+  f.destroyer.visible=false; assert.equal(f.attack.fireAt(f.player.position),false,'a hidden or absent shooter cannot fire');
+});
+
+
+test('a back-facing hull still launches from an actual model vertex', () => {
+  const scene = new THREE.Scene(), player = new THREE.Object3D();
+  const geometry = new THREE.BufferGeometry();
+  const vertices = [-100,-20,-1000, 0,100,-1000, 100,-20,-1000];
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  const source = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()); scene.add(source);
+  const attack = createCruiserAttack({ scene, player, getDestroyer: () => source, getAsteroids: () => [], onPlayerHit: () => {}, onAsteroidHit: () => {} });
+  assert.ok(attack.fireAt(player.position));
+  assert.ok([0,3,6].some(i => attack.shot.start.distanceTo(new THREE.Vector3(...vertices.slice(i,i+3))) < .01));
+});

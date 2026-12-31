@@ -113,6 +113,11 @@ export function createDeathStarLight() {
   return light;
 }
 
+export function moveDeathStarLight(light, target) {
+  light.position.add(new THREE.Vector3().subVectors(target, light.target.position));
+  light.target.position.copy(target);
+}
+
 export function createLevelTwoFillLight() {
   const light = new THREE.AmbientLight(0xc7d7e8, 0.2);
   light.visible = false;
