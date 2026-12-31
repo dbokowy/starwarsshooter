@@ -5,7 +5,7 @@ const arrowLabels = {ArrowUp:'\u2191',ArrowDown:'\u2193',ArrowLeft:'\u2190',Arro
 const labelKey = code => arrowLabels[code] || code?.replace(/^Key/, '').replace(/^Digit/, '').replace('ShiftLeft','Shift L').replace('ShiftRight','Shift P').replace('ControlLeft','Ctrl L').replace('ControlRight','Ctrl P').replace('Space','Spacja') || '\u2014';
 export function createSettingsPanel({ initial, onChange, onOpen, onClose }) {
   const el=id=>document.getElementById(id), modal=el('settings-modal'), list=el('settings-bindings'), status=el('settings-binding-status');
-  let settings=initial, opened=false, capturing=null, returnFocus=null;
+  let committed=normalizeSettings(initial), settings=normalizeSettings(initial), opened=false, capturing=null, returnFocus=null;
   const lexicon=createLexicon({getBindings:()=>settings.bindings,labelKey});
   const sliders=[['music','musicVolume'],['sfx','sfxVolume'],['brightness','brightness'],['lighting','lighting']];
   function updateHelp() {
@@ -28,16 +28,17 @@ export function createSettingsPanel({ initial, onChange, onOpen, onClose }) {
     for (const [id,key] of sliders) {const value=Math.round(settings[key]*100);el(`setting-${id}`).value=String(value);el(`setting-${id}-value`).textContent=`${value}%`;}
     el('setting-mute').checked=settings.musicMuted;el('setting-difficulty').value=settings.difficulty;
   }
-  function change(next,keys=false){settings=next;render();if(keys)renderBindings();onChange(settings);}
+  function change(next,keys=false){settings=next;render();if(keys)renderBindings();}
   for(const [id,key] of sliders)el(`setting-${id}`).addEventListener('input',event=>change({...settings,[key]:Number(event.target.value)/100}));
   el('setting-mute').addEventListener('change',event=>change({...settings,musicMuted:event.target.checked}));
   el('setting-difficulty').addEventListener('change',event=>change({...settings,difficulty:event.target.value}));
-  el('settings-reset').addEventListener('click',()=>{capturing=null;status.textContent='Przywrócono ustawienia domyślne.';change(normalizeSettings({}),true)});
-  function open(){if(opened)return;opened=true;returnFocus=document.activeElement;modal.hidden=false;onOpen();el('settings-close').focus();}
+  el('settings-reset').addEventListener('click',()=>{capturing=null;status.textContent='Wybrano ustawienia domyślne. Zapisz, aby je zastosować.';change(normalizeSettings({}),true)});
+  function open(){if(opened)return;settings=normalizeSettings(committed);status.textContent='';render();renderBindings();opened=true;returnFocus=document.activeElement;modal.hidden=false;onOpen();el('settings-close').focus();}
   function showLexicon(){if(!opened)open();el('settings-view').hidden=true;el('lexicon-view').hidden=false;modal.setAttribute('aria-labelledby','lexicon-title');lexicon.open();}
-  function close(){if(!opened)return;opened=false;capturing=null;el('lexicon-view').hidden=true;el('settings-view').hidden=false;modal.setAttribute('aria-labelledby','settings-title');modal.hidden=true;onClose();if(returnFocus?.focus)returnFocus.focus();}
-  el('lexicon-open').addEventListener('click',showLexicon);el('lexicon-back').addEventListener('click',close);el('lexicon-close').addEventListener('click',close);el('lexicon-done').addEventListener('click',close);
-  el('settings-open').addEventListener('click',open);el('settings-close').addEventListener('click',close);el('settings-done').addEventListener('click',close);
+  function close(){if(!opened)return;opened=false;capturing=null;settings=normalizeSettings(committed);render();renderBindings();el('lexicon-view').hidden=true;el('settings-view').hidden=false;modal.setAttribute('aria-labelledby','settings-title');modal.hidden=true;onClose();if(returnFocus?.focus)returnFocus.focus();}
+  function save(){if(!opened)return;committed=normalizeSettings(settings);onChange(committed);close();}
+  el('lexicon-open').addEventListener('click',showLexicon);el('lexicon-close').addEventListener('click',close);
+  el('settings-open').addEventListener('click',open);el('settings-close').addEventListener('click',close);el('settings-done').addEventListener('click',save);
   window.addEventListener('keydown',event=>{
     if(opened&&capturing){event.preventDefault();event.stopImmediatePropagation();
       if(event.code==='Escape'){capturing=null;status.textContent='Anulowano zmianę klawisza.';renderBindings();return;}
@@ -47,5 +48,5 @@ export function createSettingsPanel({ initial, onChange, onOpen, onClose }) {
     if(event.code==='Escape'&&!event.repeat){event.preventDefault();event.stopImmediatePropagation();if(opened)close();else open();}
   },true);
   render();renderBindings();
-  return {open,close,get isOpen(){return opened},setSettings(value){settings=value;render();renderBindings()}};
+  return {open,close,get isOpen(){return opened},setSettings(value){committed=normalizeSettings(value);settings=normalizeSettings(value);render();renderBindings()}};
 }

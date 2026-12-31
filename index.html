@@ -82,7 +82,7 @@
   <div id="settings-modal" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
     <div class="settings-card">
       <div id="settings-view" class="settings-view">
-      <header class="settings-header"><div><span class="settings-kicker">POK&#321;ADOWY PANEL</span><h2 id="settings-title">Ustawienia</h2><p>Gra jest wstrzymana</p></div><button id="settings-close" class="settings-close" aria-label="Zamknij ustawienia">&times;</button></header>
+      <header class="settings-header"><div><span class="settings-kicker">POK&#321;ADOWY PANEL</span><h2 id="settings-title">Ustawienia</h2><p>Gra jest wstrzymana. Zmiany zastosujesz przyciskiem Zapisz.</p></div><button id="settings-close" class="settings-close" aria-label="Zamknij ustawienia bez zapisywania">&times;</button></header>
       <div class="settings-scroll">
         <section><h3>D&#378;wi&#281;k</h3>
           <label class="settings-range">Muzyka <output id="setting-music-value"></output><input id="setting-music" type="range" min="0" max="100" step="1"></label>
@@ -97,12 +97,12 @@
         </section>
         <section class="settings-keys-section"><h3>Przypisanie klawiszy</h3><p class="settings-hint">Kliknij akcj&#281;, a nast&#281;pnie naci&#347;nij klawisz. Escape anuluje wyb&#243;r. Myszk&#261; nadal mo&#380;na strzela&#263;.</p><div id="settings-bindings" class="settings-bindings"></div><output id="settings-binding-status" class="settings-hint" aria-live="polite"></output></section>
       </div>
-      <footer class="settings-footer"><button id="settings-reset" class="toggle-btn">Przywr&#243;&#263; domy&#347;lne</button><button id="settings-done" class="settings-done">Wr&#243;&#263; do gry</button></footer>
+      <footer class="settings-footer"><button id="settings-reset" class="toggle-btn">Przywr&#243;&#263; domy&#347;lne</button><button id="settings-done" class="settings-done">Zapisz</button></footer>
       </div>
       <section id="lexicon-view" class="lexicon-view" aria-labelledby="lexicon-title" hidden>
-        <header class="lexicon-header"><div><span class="settings-kicker">BAZA POK&#321;ADOWA</span><h2 id="lexicon-title">Leksykon</h2><p>Statki, wyposa&#380;enie i zasady gry</p></div><button id="lexicon-close" class="settings-close" aria-label="Wr&#243;&#263; do gry">&times;</button></header>
+        <header class="lexicon-header"><div><span class="settings-kicker">BAZA POK&#321;ADOWA</span><h2 id="lexicon-title">Leksykon</h2><p>Statki, wyposa&#380;enie i zasady gry</p></div><button id="lexicon-close" class="settings-close" aria-label="Zamknij leksykon">&times;</button></header>
         <div class="lexicon-body"><nav class="lexicon-navigation" aria-label="Has&#322;a leksykonu"><label for="lexicon-search">Znajd&#378; has&#322;o</label><input id="lexicon-search" type="search" placeholder="Szukaj statku lub mechaniki" autocomplete="off"><div id="lexicon-list"></div></nav><article id="lexicon-detail" class="lexicon-detail" aria-live="polite"></article></div>
-        <footer class="settings-footer lexicon-footer"><button id="lexicon-back" class="toggle-btn">Wr&#243;&#263;</button><span>Gra jest wstrzymana</span><button id="lexicon-done" class="settings-done">Wr&#243;&#263; do gry</button></footer>
+        <footer class="settings-footer lexicon-footer"><span>Gra jest wstrzymana</span></footer>
       </section>
     </div>
   </div>
