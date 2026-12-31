@@ -1,7 +1,21 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import * as THREE from 'three';
+import { readFileSync } from 'node:fs';
 import { createLevelIntro } from '../src/level-intro.js';
+
+test('both maps begin with the flight camera and schedule their first wave without the X-wing fly-in', () => {
+  const main=readFileSync(new URL('../src/main.ts',import.meta.url),'utf8');
+  const first=main.slice(main.indexOf('function startGame()'),main.indexOf('function showResult('));
+  const second=main.slice(main.indexOf('async function startLevelTwo()'),main.indexOf('async function restartGame()'));
+  for (const section of [first,second]) {
+    assert.doesNotMatch(section,/beginLevelIntro\(/);
+    assert.match(section,/resetFlightView\(/);
+    assert.match(section,/queueFirstWave\(\)/);
+    assert.match(section,/FIRST_WAVE_DELAY_MS/);
+  }
+  assert.match(second,/alliedSquadron\?\.setEncounter\(2,\s*1\)/);
+});
 
 for (const level of [1, 2]) test(`level ${level} intro approaches from its backdrop and returns to the exact start pose`, () => {
   const start = new THREE.Vector3(696, -717, 1950), source = new THREE.Vector3(8000, -4000, 9000);

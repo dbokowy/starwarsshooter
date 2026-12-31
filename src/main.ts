@@ -578,15 +578,6 @@ function cancelLevelIntro(): void {
   introLight.visible = false;
 }
 
-function beginLevelIntro(introLevel: number, sourcePosition: THREE.Vector3, after: () => void): void {
-  const sequence = createLevelIntro({ level: introLevel, startPosition: player.root.position,
-    startQuaternion: player.root.quaternion, sourcePosition, ...cameraRigController.getOffsets() });
-  levelIntro = { sequence, elapsed: 0, wingmanAdded: false, after };
-  afterIntroCameraReturn = null;
-  arrivalControlLocked = true;
-  updateLevelIntro(0);
-}
-
 function updateLevelIntro(delta: number): void {
   if (!levelIntro) return;
   const intro = levelIntro;
@@ -1169,7 +1160,8 @@ function startGame(): void {
   wave = 1;
   const imperialTarget = destroyer?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(20000, -120, 7000);
   player.root.quaternion.copy(firstLevelStartQuaternion(player.root.position, imperialTarget));
-  beginLevelIntro(1, planet?.position ?? new THREE.Vector3(0, -2000, -12000), queueFirstWave);
+  resetFlightView(camera, player.root, smoothedLook, prevPlayerPos, CAMERA_RIG.cameraOffset, CAMERA_RIG.lookOffset);
+  queueFirstWave();
 }
 
 function showResult(text: string, isLoss: boolean): void {
@@ -2075,9 +2067,8 @@ async function startLevelTwo(): Promise<void> {
       enemies.setActive(true); enemies.setFireEnabled(enemyFireEnabled); setArrivalFocusFromEnemies();
       }, FIRST_WAVE_DELAY_MS);
     };
-    const rebelSource = extraRebelShipStates.get('venator')?.position ?? backgroundBattle?.capitalShips[0]?.position
-      ?? LEVEL_TWO_CAPITAL_LAYOUT.additional[0].position;
-    beginLevelIntro(2, rebelSource, queueFirstWave);
+    alliedSquadron?.setEncounter(2, 1);
+    queueFirstWave();
   } catch (error) {
     console.error('Level 2 loading failed:', error);
     if (loadingTextEl) loadingTextEl.textContent = 'Nie udało się załadować poziomu 2';

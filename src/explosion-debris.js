@@ -2,7 +2,7 @@
 
 // A small, purely decorative pool. Assets come from the battlefield cache.
 export function createExplosionDebris({ scene, getModel, mobile = false, random = Math.random, onError = console.warn }) {
-  const keys = ['tie-wing', 'x-wing', 'debris-plating', 'textured-field'];
+  const keys = ['tie-wing', 'x-wing', 'cockpit-console', 'maneuvering-thruster', 'debris-plating', 'textured-field'];
   const group = new THREE.Group(); group.name = 'explosion-debris';
   group.userData.playerCollision = false; group.visible = false; scene.add(group);
   const maxBursts = mobile ? 5 : 8, maxPieces = maxBursts * 4;
@@ -46,14 +46,16 @@ export function createExplosionDebris({ scene, getModel, mobile = false, random 
     void preload();
     while (pieces.length + 4 > maxPieces) pieces.splice(0, 4);
     const sourceVelocity = inheritedVelocity?.isVector3 ? inheritedVelocity : null;
-    const order = [fighter === 'x-wing' ? 'x-wing' : 'tie-wing', 'debris-plating', 'debris-plating', 'textured-field'];
+    const isXWing = fighter === 'x-wing';
+    const order = isXWing ? ['x-wing', 'cockpit-console', 'maneuvering-thruster', 'textured-field'] :
+      ['tie-wing', 'debris-plating', 'debris-plating', 'textured-field'];
     order.forEach((key, i) => {
       const angle = random() * Math.PI * 2 + i * Math.PI * .5;
       const vertical = (random() - .5) * .8;
       const direction = new THREE.Vector3(Math.cos(angle), vertical, Math.sin(angle)).normalize();
       const size = radius * (i === 3 ? 1.6 : .45 + random() * .35);
       const location = position.clone().addScaledVector(direction, radius * (.15 + random() * .3));
-      const velocity = direction.clone().multiplyScalar(radius * (.22 + random() * .2));
+      const velocity = direction.clone().multiplyScalar(radius * (.22 + random() * .2) * (isXWing ? 1.8 : 1));
       if (sourceVelocity) velocity.addScaledVector(sourceVelocity, .12);
       pieces.push({ key, position: location, velocity, size, age: 0, life: 9 + random() * 4,
         rotation: new THREE.Euler(random() * Math.PI, random() * Math.PI, random() * Math.PI),
