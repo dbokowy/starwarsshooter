@@ -1,6 +1,6 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { LEXICON_ENTRIES } from '../src/lexicon-data.js';
 
 test('encyklopedia obejmuje statki i kluczowe mechaniki obecne w grze', () => {
@@ -14,4 +14,14 @@ test('encyklopedia obejmuje statki i kluczowe mechaniki obecne w grze', () => {
       if (image.author) assert.ok(image.source && image.licenseUrl && image.license, image.file);
     }
   }
+});
+
+
+test('the HUD lexicon button has an accessible book icon and no visible text label', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const button = html.match(/<button id="lexicon-open"[\s\S]*?<\/button>/)?.[0];
+  assert.ok(button);
+  assert.match(button, /aria-label="Leksykon gry"/);
+  assert.match(button, /<svg[^>]*aria-hidden="true"/);
+  assert.doesNotMatch(button, />Leksykon<\/button>/);
 });

@@ -1138,7 +1138,8 @@ body.is-touch .enemy-icons { top: 76px; }
 /* The lexicon is part of the paused settings dialog, so returning preserves the mission. */
 .settings-view { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
 .settings-view[hidden], .lexicon-view[hidden] { display:none; }
-.lexicon-open { border:1px solid rgba(11,216,255,.35); border-radius:10px; height:44px; padding:0 13px; background:rgba(5,12,24,.88); color:#a6e8ff; font-family:inherit; font-size:11px; font-weight:700; line-height:1; letter-spacing:.08em; text-transform:uppercase; cursor:pointer; }
+.lexicon-open { display:grid; place-items:center; box-sizing:border-box; width:44px; height:44px; padding:0; border:1px solid rgba(11,216,255,.35); border-radius:10px; background:rgba(5,12,24,.88); color:#a6e8ff; cursor:pointer; }
+.lexicon-open svg { display:block; width:23px; height:23px; fill:none; stroke:currentColor; stroke-width:1.55; stroke-linecap:round; stroke-linejoin:round; }
 .lexicon-open:hover, .lexicon-open:focus-visible { border-color:#64ddff; color:white; }
 .lexicon-view { display:flex; flex-direction:column; min-height:0; height:min(850px,95vh); }
 .lexicon-header { display:flex; justify-content:space-between; align-items:flex-start; padding:20px 26px 15px; border-bottom:1px solid #1b3850; }
@@ -1167,7 +1168,6 @@ body.is-touch .enemy-icons { top: 76px; }
 .lexicon-footer { align-items:center; }
 .lexicon-footer span { color:#819caf; font-size:12px; }
 @media (max-width:640px) {
-  .lexicon-open { padding:0 8px; font-size:10px; }
   .lexicon-header { padding:12px 16px; }
   .lexicon-header h2 { font-size:21px; }
   .lexicon-body { grid-template-columns:1fr; grid-template-rows:minmax(110px,35%) minmax(0,1fr); }
