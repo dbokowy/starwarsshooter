@@ -93,3 +93,12 @@ test('an empty launcher cannot drag the normal aiming reticle onto enemies', asy
   const {system,update}=await setup();system.setLevel(2);system.setCount(0);update();
   assert.equal(system.lock,null);assert.equal(system.reticleTarget,null);
 });
+
+
+test('launch feedback fires once for a successful shot and never for a rejected shot', async()=>{
+  let launches=0;const {system,update}=await setup({onFire:()=>launches++,random:()=>.9});
+  system.setLevel(2);assert.equal(system.fire(),false);assert.equal(launches,0);
+  update();assert.equal(system.fire(),true);assert.equal(launches,1);
+  assert.equal(system.fire(),true);assert.equal(launches,2);
+  assert.equal(system.fire(),false);assert.equal(launches,2);
+});

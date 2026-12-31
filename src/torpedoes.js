@@ -7,7 +7,7 @@ const forwardAxis = new THREE.Vector3(0, 0, -1), origin = new THREE.Vector3();
 
 // Acquisition uses the actual projected reticle in pixels, with a small bounded
 // allowance for a target's silhouette rather than a screen-wide magnet.
-export function createTorpedoSystem({scene, player, camera, getTargets, onHit, isBlocked = () => false, onBlocked = () => {}, onEvasion = () => {}, random = Math.random}) {
+export function createTorpedoSystem({scene, player, camera, getTargets, onHit, isBlocked = () => false, onBlocked = () => {}, onEvasion = () => {}, onFire = () => {}, random = Math.random}) {
   let level=1, count=0, locked=null, enabled=false, asset=null, lockTime=0, flashTime=0, suppressed=null, trails=null;
   const reticlePosition=new THREE.Vector3();
   const shots=[], point=new THREE.Vector3(), forward=new THREE.Vector3(), projected=new THREE.Vector3();
@@ -105,7 +105,7 @@ export function createTorpedoSystem({scene, player, camera, getTargets, onHit, i
     shot.root.quaternion.setFromUnitVectors(forwardAxis,shot.direction);
     shot.lastTarget.copy(locked.position);shot.velocity.copy(shot.direction).multiplyScalar(MIN_SPEED);trails?.seed(shot);
     if(random()<.15) onEvasion(locked,shot.root.position.clone());
-    count--;return true;
+    count--;onFire();return true;
   }
   return {setLevel,setCount,setAsset,update,fire,clearShots,shots,get count(){return count},get lock(){return locked && getTargets().some(target=>target.root===locked && target.root.visible) ? locked : null},get reticleTarget(){return locked ? reticlePosition : null},get flashing(){return flashTime>0},get trails(){return trails},get ready(){return !!asset}};
 }

@@ -19,6 +19,7 @@ import { getLevelTwoLoadingTip, LEVEL_TWO_MIN_LOADING_MS, prepareLevelAssets } f
 import { isEnemyPresentation, renderWithoutFrozenCombat } from './presentation-visibility.js';
 import { createPowerups, TURBO_DURATION } from './powerups.js';
 import { createTorpedoSystem } from './torpedoes.js';
+import { createTorpedoLaunchSound } from './torpedo-launch-sound.js';
 import { updateTorpedoAmmoHud } from './torpedo-hud.js';
 import { createTorpedoPreloader } from './torpedo-preload.js';
 import { loadP07 } from './p07-asset.mjs';
@@ -417,10 +418,12 @@ function showPickupNotice(message: string): void {
   if (!pickupNoticeEl) return;
   pickupNoticeEl.textContent = message; pickupNoticeEl.hidden = false; pickupNoticeUntil = performance.now() + 2600;
 }
+const torpedoLaunchSound = createTorpedoLaunchSound(() => new THREE.Audio(listener), () => listener.context.state === 'running');
 const torpedoes = createTorpedoSystem({
   scene, player: player.root, camera,
   getTargets: () => enemies.getAllyTargets(),
   onEvasion: (target: THREE.Object3D, launch: THREE.Vector3) => enemies.requestTorpedoEvasion(target, launch),
+  onFire: () => torpedoLaunchSound.play(),
   onHit: (target: THREE.Object3D, point: THREE.Vector3) => {
     enemies.hitByTorpedoBlast(point, onEnemyDestroyed, { directTarget: target, isBlocked: hitBattlefieldWreck });
     explosions.trigger(point, 24, undefined, { scaleMultiplier: .7, intensity: 1 });
@@ -688,6 +691,7 @@ async function init() {
   });
   audioLoader.load(`${ASSETS_PATH}/shield_regeneration.mp3`, buffer => player.setShieldRegenSound(buffer));
   audioLoader.load(`${ASSETS_PATH}/xwing_boost.ogg`, buffer => player.setBoostSound(buffer));
+  audioLoader.load(`${ASSETS_PATH}/torpedo-launch.wav`, buffer => torpedoLaunchSound.setBuffer(buffer));
   audioLoader.load(`${ASSETS_PATH}/xwing-turbo.wav`, buffer => player.setTurboSound(buffer));
   audioLoader.load(`${ASSETS_PATH}/xwing_accelerate.ogg`, buffer => player.setAccelerateSound(buffer));
   audioLoader.load(`${ASSETS_PATH}/xwing_pass.ogg`, buffer => player.setRollSound(buffer));
