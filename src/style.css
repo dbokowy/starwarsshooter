@@ -1091,3 +1091,13 @@ body.roll-blur canvas { filter: brightness(var(--scene-brightness, 1)) blur(1.4p
 .settings-hint { color:#91adbf;font-size:11px;line-height:1.5;margin:6px 0 12px; }.settings-keys-section { grid-column:1/-1; }.settings-bindings { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 22px; }.binding-row { display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:#c3dbe8; }.binding-row button { min-width:115px;padding:6px 8px;border:1px solid #315e77;border-radius:6px;color:#a8e8ff;background:#0c1e2d;cursor:pointer; }.binding-row button.active { border-color:#4fe3ff;color:#fff;box-shadow:0 0 12px #00ccff66; }
 .settings-footer { display:flex;justify-content:space-between;gap:12px;padding:15px 26px;border-top:1px solid #1b3850; }.settings-done { border:0;border-radius:8px;padding:10px 20px;background:#21bce9;color:#04131b;font-weight:700;cursor:pointer; }
 @media (max-width:640px) { .settings-overlay { padding:8px; }.settings-card { max-height:96vh; }.settings-scroll { grid-template-columns:1fr;padding:16px;gap:15px; }.settings-keys-section { grid-column:auto; }.settings-bindings { grid-template-columns:1fr; }.settings-header,.settings-footer { padding:14px 16px; } }
+
+/* Compact turbo indicator: the icon and meter convey charge and active time. */
+.turbo-hud { gap: 8px; }
+.turbo-hud .turbo-symbol { display: grid; place-items: center; width: 25px; height: 25px; flex: none; border: 1px solid #49535c; border-radius: 50%; color: #64727c; background: #0c1922; transition: color .2s, border-color .2s, box-shadow .2s; }
+.turbo-hud .turbo-symbol svg { width: 15px; height: 15px; fill: currentColor; }
+.turbo-hud.ready .turbo-symbol, .turbo-hud.active .turbo-symbol { color: #ffe2a1; border-color: #efbd63; box-shadow: 0 0 10px #ffbd5866; }
+.turbo-hud.active .turbo-symbol { background: #765022; box-shadow: 0 0 15px #ffd476aa; }
+.turbo-hud kbd { color: #b6c1c6; border-color: #56636c; }
+.turbo-hud.ready kbd, .turbo-hud.active kbd { color: #ffe8ad; border-color: #806c42; }
+.turbo-meter { max-width: 70px; }

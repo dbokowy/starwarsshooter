@@ -10,17 +10,13 @@
   <div id="crosshair"></div>
   <div id="cruiser-warning" class="cruiser-warning" role="status" aria-live="polite" hidden>UWAGA: OSTRZA&#321; KR&#260;&#379;OWNIKA</div>
   <div id="enemy-icons" class="enemy-icons" role="group" aria-label="Przeciwnicy">
-    <span class="team-label">WROGOWIE</span>
     <div id="enemy-icons-list" class="enemy-icons-list"></div>
-    <div class="status-key"><span><b>K</b> kadłub</span><span class="shield-key"><b>T</b> tarcza</span></div>
   </div>
   <div id="ally-icons" class="ally-icons" role="group" aria-label="Skrzydłowi" hidden>
-    <span class="team-label">SKRZYDŁOWI</span>
     <div class="ally-icons-list">
       <div class="ally-slot" role="img" hidden><span class="ally-number" aria-hidden="true">1</span><span class="ally-icon" aria-hidden="true"></span><span class="ally-health" aria-hidden="true"><span class="ally-health-fill"></span></span></div>
       <div class="ally-slot" role="img" hidden><span class="ally-number" aria-hidden="true">2</span><span class="ally-icon" aria-hidden="true"></span><span class="ally-health" aria-hidden="true"><span class="ally-health-fill"></span></span></div>
     </div>
-    <div class="status-key"><span><b>W</b> wytrzymałość</span></div>
   </div>
   <div id="ally-directions" aria-hidden="true">
     <div class="ally-direction" hidden><svg class="ally-direction-arrow" viewBox="0 0 24 24"><path d="M4 15 12 7l8 8"/></svg><span>1</span></div>
@@ -46,23 +42,21 @@
     </div>
   </div>
   <div id="hud">
-    <div class="bar bar-shield">
-      <div class="bar-head">
-        <span class="label">Wytrzymałość</span>
-        <span class="sub">Osłona / kadłub</span>
-      </div>
-      <div class="bar-track">
-        <div id="health-bar" class="bar-fill"></div>
-      </div>
-    </div>
     <div class="bar bar-speed">
       <div class="bar-head">
         <span class="label">Predkosc</span>
-        <span class="sub">Booster</span>
       </div>
       <div class="bar-track">
         <div id="speed-bar-regen" class="bar-fill speed regen"></div>
         <div id="speed-bar" class="bar-fill speed"></div>
+      </div>
+    </div>
+    <div class="bar bar-shield">
+      <div class="bar-head">
+        <span class="label">Wytrzymałość</span>
+      </div>
+      <div class="bar-track">
+        <div id="health-bar" class="bar-fill"></div>
       </div>
     </div>
   </div>
