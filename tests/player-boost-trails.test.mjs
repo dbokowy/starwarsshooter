@@ -44,6 +44,39 @@ test('wake heads remain attached to transformed cannon anchors between history s
   }
 });
 
+test('turbo wakes stay short and thin even at full turbo speed and retain their curved history', async () => {
+  const {createPlayerBoostTrails}=await import('../src/player-boost-trails.js');
+  const scene=new THREE.Scene(),root=new THREE.Object3D();scene.add(root);
+  const tip=new THREE.Vector3(7,2,-3), trail=createPlayerBoostTrails({scene,root,wingtips:[tip]});
+  for(let i=0;i<60;i++){
+    root.rotation.y=i*.008;root.position.x+=Math.sin(root.rotation.y)*-675/60;root.position.z+=Math.cos(root.rotation.y)*-675/60;
+    trail.update(1/60,true,1,{maxLength:22,widthScale:.5});
+  }
+  root.updateWorldMatrix(true,false);const head=tip.clone().applyMatrix4(root.matrixWorld);
+  const g=trail.group.geometry,p=g.getAttribute('position'),points=[];
+  for(let i=0;i<g.drawRange.count;i++)points.push(new THREE.Vector3().fromBufferAttribute(p,i));
+  assert.ok(points.length>=24,'at least two segments retain a curved wake');
+  assert.ok(Math.max(...points.map(point=>point.distanceTo(head)))<=22.2,'turbo flight history is bounded in world space');
+  assert.ok(points[0].distanceTo(points[1])<=.15,'turbo wake is narrower than the normal ribbon');
+  assert.ok(new Set(points.map(point=>point.z.toFixed(2))).size>=3,'wake retains multiple history positions');
+});
+
+test('dedicated wingtip anchors do not alter the weapons muzzle positions', async () => {
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});
+  const old=globalThis.document;
+  try{
+    globalThis.document={createElement:()=>({getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){}})})};
+    const {PlayerController}=await server.ssrLoadModule('/src/player.ts');
+    const muzzle=[new THREE.Vector3(8,1,-3)], wingtip=[new THREE.Vector3(6,2,-5)];
+    const config={baseSpeed:4.6,boostMultiplier:26,maxHealth:100,strafeSpeed:18,flameOffsets:[new THREE.Vector3(0,0,5)],muzzleOffsets:muzzle,wingtipOffsets:wingtip};
+    const scene=new THREE.Scene(),player=new PlayerController({},scene,config,{minZ:-5000,maxZ:5000,minX:-5000,maxX:5000,minY:-5000,maxY:5000},{});
+    player.root.position.set(0,0,0);player.boostWingTrails.update(.04,true);player.root.position.z=-5;player.boostWingTrails.update(.04,true);
+    const p=player.boostWingTrails.group.geometry.getAttribute('position');
+    assert.ok(new THREE.Vector3().fromBufferAttribute(p,0).distanceTo(new THREE.Vector3(6,2,-10))<.001,'wake starts at dedicated model tip');
+    assert.deepEqual(config.muzzleOffsets[0].toArray(),[8,1,-3],'laser muzzle is unchanged');
+  }finally{globalThis.document=old;await server.close()}
+});
+
 test('player and escort wake origins use cannon offsets rather than engine offsets', async () => {
   const server = await createServer({configFile:false, server:{middlewareMode:true, hmr:false, watch:null}, appType:'custom'});
   const originalDocument = globalThis.document;

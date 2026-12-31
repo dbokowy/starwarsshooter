@@ -37,6 +37,7 @@ export type PlayerConfig = {
   boostMultiplier: number;
   maxHealth: number;
   muzzleOffsets: THREE.Vector3[];
+  wingtipOffsets?: THREE.Vector3[];
   flameOffsets: THREE.Vector3[];
 };
 

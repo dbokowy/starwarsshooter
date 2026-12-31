@@ -11,6 +11,8 @@ import { createFighterLaser } from './fighter-laser.js';
 import { TURBO_SPEED } from './powerups.js';
 import { createTurboSound } from './turbo-sound.js';
 
+const TURBO_WAKE_STYLE = { maxLength: 22, widthScale: .5 };
+
 export type PlayerState = {
   root: THREE.Object3D;
   model?: THREE.Object3D;
@@ -93,7 +95,7 @@ export class PlayerController {
     this.health = config.maxHealth;
     this.engineFlames = new EngineFlames(this.root, config.flameOffsets);
     this.engineMalfunction = createEngineMalfunction(config.flameOffsets.length, Math.random, 1.5);
-    const wingtips = (config.muzzleOffsets ?? []).map(offset => offset.clone());
+    const wingtips = (config.wingtipOffsets ?? config.muzzleOffsets ?? []).map(offset => offset.clone());
     this.boostWingTrails = createPlayerBoostTrails({ scene, root: this.root, wingtips });
     this.root.rotation.order = 'YXZ'; // keep pitch intuitive after yaw
     this.root.position.copy(this.startPosition);
@@ -271,7 +273,7 @@ export class PlayerController {
     const highSpeed = this.currentSpeed >= this.config.baseSpeed * this.config.boostMultiplier * .9;
     const fullWake = (input.overboost || this.turboEnabled) && highSpeed;
     const cruiseWake = input.boost && !input.overboost && highSpeed;
-    this.boostWingTrails.update(delta, this.trailsVisible && (fullWake || cruiseWake), fullWake ? 1 : .5);
+    this.boostWingTrails.update(delta, this.trailsVisible && (fullWake || cruiseWake), fullWake ? 1 : .5, this.turboEnabled ? TURBO_WAKE_STYLE : undefined);
   }
 
   pauseForPresentation(delta: number): void {
