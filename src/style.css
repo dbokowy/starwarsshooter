@@ -1085,7 +1085,7 @@ body.is-touch #hud .bar-fill.speed {
 @media (max-height: 500px) { .enemy-presentation-caption { bottom: 30%; padding: 5px 16px; } }
 canvas { filter: brightness(var(--scene-brightness, 1)); }
 body.roll-blur canvas { filter: brightness(var(--scene-brightness, 1)) blur(1.4px) saturate(1.2); }
-body.turbo-active canvas { filter: brightness(var(--scene-brightness, 1)) blur(1.4px) saturate(1.2); }
+body.turbo-active canvas { filter: brightness(var(--scene-brightness, 1)) blur(2px) saturate(1.25); }
 .turbo-hud { display: flex; align-items: center; gap: 7px; margin-top: 9px; color: #76909d; font: 600 10px/1.2 sans-serif; letter-spacing: .1em; }
 .torpedo-hud { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: #a4d8ed; font: 600 10px/1.2 sans-serif; letter-spacing: .08em; }
 .torpedo-hud[hidden], .mobile-torpedo[hidden] { display: none; }
@@ -1106,7 +1106,15 @@ body.turbo-active canvas { filter: brightness(var(--scene-brightness, 1)) blur(1
   background: repeating-conic-gradient(from 2deg at 50% 50%, transparent 0deg 7deg, rgba(174,222,255,.32) 7.1deg 7.3deg, transparent 7.5deg 13deg);
   mask-image: radial-gradient(ellipse at center, transparent 15%, rgba(0,0,0,.12) 36%, #000 86%);
   -webkit-mask-image: radial-gradient(ellipse at center, transparent 15%, rgba(0,0,0,.12) 36%, #000 86%); }
-body.turbo-active #turbo-effect { opacity: .72; animation: turbo-streaks .36s linear infinite alternate; }
+body.turbo-active #turbo-effect {
+  opacity: .86;
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+  animation: turbo-streaks .36s linear infinite alternate;
+}
+/* A second full-screen blur is expensive on mobile GPUs; keep the lighter
+   canvas blur and speed streaks while preserving the same gameplay timing. */
+body.is-touch.turbo-active #turbo-effect { -webkit-backdrop-filter: none; backdrop-filter: none; }
 @keyframes turbo-streaks { from { transform: scale(1); } to { transform: scale(1.11); } }
 #pickup-notice { position: fixed; left: 50%; top: 20%; transform: translateX(-50%); z-index: 18; pointer-events: none;
   padding: 8px 14px; border: 1px solid #6ccbed88; border-radius: 5px; color: #d7f4ff; background: #061625e8;
@@ -1118,7 +1126,7 @@ body.is-touch .turbo-hud kbd { display: none; }
 body.is-touch .enemy-icons { top: 76px; }
 @media (prefers-reduced-motion: reduce) {
   body.turbo-active canvas { filter: brightness(var(--scene-brightness, 1)); }
-  body.turbo-active #turbo-effect { animation: none; opacity: .25; }
+  body.turbo-active #turbo-effect { -webkit-backdrop-filter: none; backdrop-filter: none; animation: none; opacity: .25; }
 }
 #fullscreen-button-wrapper { display:flex; gap:8px; align-items:center; }
 .settings-open { width:44px;height:44px;border-radius:10px;border:1px solid rgba(11,216,255,.35);background:rgba(5,12,24,.82);color:#8edfff;font-size:23px;cursor:pointer; }
