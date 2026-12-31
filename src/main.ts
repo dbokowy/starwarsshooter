@@ -23,7 +23,7 @@ import { createDeathStarCharge } from './death-star-charge.js';
 import { createBackgroundBattle, createImperialCapitalShips, createRebelCapitalShip, createCapitalFire, createCapitalHullExplosion, LEVEL_TWO_CAPITAL_LAYOUT } from './background-battle.js';
 import { capitalFleetSpeed, createCapitalFleetMotion } from './capital-fleet-motion.js';
 import { createAmbientSquadrons } from './ambient-squadrons.js';
-import { createDebrisController } from './debris-field.js';
+import { createDebrisController, createDebrisProjectileHit } from './debris-field.js';
 import { createExplosionDebris } from './explosion-debris.js';
 import { createDestroyedCapitalController } from './destroyed-capital.js';
 import { createWreckEnemyCollisions } from './wreck-encounter.js';
@@ -134,6 +134,10 @@ const cameraRigController = new CameraRigController(CAMERA_RIG, renderer.domElem
 const frustum = new THREE.Frustum();
 const projScreenMatrix = new THREE.Matrix4();
 const explosions = new ExplosionManager(loader, scene, ASSETS_PATH, listener, renderer.capabilities.getMaxAnisotropy());
+const hitPlayerDebris = createDebrisProjectileHit({
+  debris: debrisController, wreck: destroyedCapital,
+  onDestroy: (item: any) => explosions.trigger(item.position, Math.min(80, Math.max(6, item.size * .7)))
+});
 const enemies = new EnemySquadron(loader, scene, ASSETS_PATH, explosions, IS_MOBILE,
   (position, radius, velocity) => explosionDebris.spawn(position, radius, velocity));
 const cruiserWarning = document.getElementById('cruiser-warning') as HTMLElement | null;
@@ -630,7 +634,7 @@ function update() {
 
   if (arrivalControlLocked) player.pauseForPresentation(delta);
   else player.update(delta, inputController.state);
-  if (!arrivalControlLocked) player.updateBullets(delta, level === 2 ? hitBattlefieldWreck : undefined);
+  if (!arrivalControlLocked) player.updateBullets(delta, level === 2 ? hitPlayerDebris : undefined);
   if (gameStarted && !player.isDestroyed()) {
     if (level === 2 && !arrivalControlLocked && !freeFlight) wreckEnemyCollisions.snapshot(enemies);
     enemies.update(delta, player, camera, buildObstacles(), now, onPlayerHit, onEnemyDestroyed, showEnemyBars, level === 2 ? alliedSquadron?.getCombatRoots() : undefined, level === 2, onAllyHit, arrivalControlLocked, level === 2 ? hitBattlefieldWreck : undefined);

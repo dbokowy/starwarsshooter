@@ -25,7 +25,7 @@ function randomGenerator(seed) {
   return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
 }
 
-// Wrecks can collide with the player, but remain independent of waves and weapons.
+// Wrecks can collide with the player and are independent of wave progression.
 export function createDebrisField({ models, player, camera, origin: startPosition = player.position, seed = Math.floor(Math.random() * 0x100000000), mobile = false }) {
   const group = new THREE.Group(); group.name = 'battle-debris'; group.visible = false;
   group.userData.playerCollision = true;
@@ -191,6 +191,21 @@ export function createDebrisField({ models, player, camera, origin: startPositio
     hitPlayer: (from, to, radius) => hitAgainst(previousRendered, from, to, radius),
     hitSegment: (from, to, radius = 0) => hitAgainst(rendered, from, to, radius),
     get renderedInstances() { return rendered; } };
+}
+
+// Use the existing visible-instance collision data; the larger wreck remains an
+// indestructible occluder, and all other callers can keep using read-only hits.
+export function createDebrisProjectileHit({ debris, wreck, onDestroy }) {
+  const segment = new THREE.Line3(), closest = new THREE.Vector3();
+  return (from, to, radius = 0) => {
+    const item = debris.hitSegment(from, to, radius);
+    if (!item) return !!wreck.hitSegment(from, to, radius);
+    if (from.distanceToSquared(to) < 1e-10) closest.copy(from);
+    else segment.set(from, to).closestPointToPoint(item.position, true, closest);
+    if (wreck.hitSegment(from, closest, radius)) return true;
+    if (debris.destroy(item)) onDestroy(item);
+    return true;
+  };
 }
 
 // Models are requested only after level two starts and then reused on return.
