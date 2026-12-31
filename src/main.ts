@@ -1,3 +1,4 @@
+import { createLevelMusic } from './level-music.js';
 import './style.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -73,12 +74,14 @@ scene.add(presentationRimLight);
 const clock = new THREE.Clock();
 const loader = new GLTFLoader(loadingManager);
 const audioLoader = new AudioLoader(loadingManager);
-const MUSIC_URL = `${ASSETS_PATH}/darth-maul.ogg`;
-let bgMusicEl: HTMLAudioElement | null = new Audio();
-let musicReady = false;
+const bgMusicEl = new Audio();
 let userInteracted = false;
-let pendingPlayRequest = false;
-let musicLoadStarted = false;
+const levelMusic = createLevelMusic({
+  audio: bgMusicEl,
+  urls: { 1: `${ASSETS_PATH}/darth-maul.ogg`, 2: `${ASSETS_PATH}/level-two-music.m4a` },
+  onPlaying: () => removeGestureListeners(),
+  onError: (error: unknown) => console.error('Music play error', error)
+});
 const gestureEvents = ['pointerdown', 'touchstart', 'touchend', 'click'];
 
 const player = new PlayerController(loader, scene, PLAYER_CONFIG, PLAY_AREA, listener);
@@ -839,19 +842,12 @@ function createScene(): THREE.Scene {
 
 
 function playBackgroundMusic() {
-  if (!musicReady || !bgMusicEl || gameSettings.musicMuted) return;
-  bgMusicEl.muted = false;
-  bgMusicEl.play()
-    .then(() => {
-      removeGestureListeners();
-    })
-    .catch(err => console.error('Music play error', err));
+  levelMusic.play(userInteracted);
 }
 
 const resumeMusicOnInteract = () => {
   userInteracted = true;
-  pendingPlayRequest = true;
-  if (!musicReady) loadBackgroundMusic();
+  loadBackgroundMusic();
   playBackgroundMusic();
 };
 
@@ -870,36 +866,7 @@ function removeGestureListeners() {
 addGestureListeners();
 
 function loadBackgroundMusic() {
-  if (musicLoadStarted) return;
-  musicLoadStarted = true;
-  if (!bgMusicEl) {
-    bgMusicEl = new Audio();
-  }
-  bgMusicEl.loop = true;
-  bgMusicEl.volume = gameSettings.musicVolume;
-  bgMusicEl.muted = gameSettings.musicMuted;
-  bgMusicEl.preload = 'auto';
-  // inline flag matters for iOS/Safari autoplay after user gesture
-  // @ts-ignore
-  bgMusicEl.playsInline = true;
-  bgMusicEl.src = MUSIC_URL;
-  bgMusicEl.load();
-  bgMusicEl.addEventListener(
-    'canplaythrough',
-    () => {
-      musicReady = true;
-      if (userInteracted || pendingPlayRequest) {
-        pendingPlayRequest = false;
-        playBackgroundMusic();
-      }
-    },
-    { once: true }
-  );
-
-  if (userInteracted || pendingPlayRequest) {
-    pendingPlayRequest = false;
-    playBackgroundMusic();
-  }
+  levelMusic.start();
 }
 
 function hideLoading() {
@@ -1726,6 +1693,7 @@ function setLevelEnvironment(nextLevel: number): void {
   if (deathStarCloseup) setCloseup(false);
   if (wreckCloseup) setWreckCloseup(false);
   level = nextLevel;
+  levelMusic.setLevel(nextLevel);
   if (level === 2) capitalMotion.reset();
   setEnvironmentLightingLevel(scene, level);
   void nebulaBackdrop.setActive(level === 2).catch(error => console.warn('Could not load level 2 nebula:', error));
