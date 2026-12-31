@@ -326,6 +326,11 @@ export class EnemySquadron {
       if (type !== EnemyType.Shuttle) model.rotateY(Math.PI);
       root.add(model);
       root.userData.enemyType = type;
+      // Include any offset of the model from its root (notably the shuttle).
+      const presentationBounds = new THREE.Box3().setFromObject(model);
+      const presentationSphere = presentationBounds.getBoundingSphere(new THREE.Sphere());
+      root.userData.presentationRadius = presentationBounds.isEmpty()
+        ? prefab.size.length() * .5 : presentationSphere.center.length() + presentationSphere.radius;
       const impactEffect = createEnemyImpact({ root, radius: baseRadius });
 
       const angle = (i / Math.max(1, total)) * Math.PI * 2;

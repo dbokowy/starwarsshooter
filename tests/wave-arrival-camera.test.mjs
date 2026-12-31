@@ -25,6 +25,47 @@ test('an empty wave has no arrival view', () => {
   assert.equal(waveArrivalView([], new THREE.Vector3()), null);
 });
 
+test('arrival zoom makes the approaching squadron larger while keeping ship extents in view', () => {
+  for (const aspect of [16/9, 1, 9/16]) {
+    const roots=[[-68,0],[-34,28],[0,0],[34,28],[68,0],[0,-55]].map(([x,y])=>{
+      const root=new THREE.Object3D();root.position.set(x,y,-1500);root.userData.presentationRadius=18;return root;
+    });
+    const anchor=new THREE.Vector3(0,65,240);
+    const view=waveArrivalView(roots,new THREE.Vector3(),.5,anchor,aspect);
+    assert.ok(view.fov < WAVE_ARRIVAL_FOV, 'the distant squadron is magnified');
+    const camera=new THREE.PerspectiveCamera(view.fov,aspect,3,50000);
+    camera.position.copy(view.cameraPos);camera.up.copy(view.cameraUp);camera.lookAt(view.lookTarget);camera.updateMatrixWorld();
+    const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion);
+    const up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);
+    for (const root of roots) for(const offset of [right,up]) for(const sign of [-1,1]) {
+      const projected=root.position.clone().addScaledVector(offset,18*sign).project(camera);
+      assert.ok(Math.abs(projected.x)<.95 && Math.abs(projected.y)<.95,`whole ship is visible at aspect ${aspect}`);
+    }
+  }
+});
+
+test('formation framing accounts for ship size, depth and portrait screens', () => {
+  const roots=[[-90,0,-160],[90,30,-100],[0,-55,-110]].map(([x,y,z],i)=>{
+    const root=new THREE.Object3D();root.position.set(x,y,z);root.userData.presentationRadius=i===1?32:18;return root;
+  });
+  for(const aspect of [16/9,1,9/16]) {
+    const view=cameraFlow.waveFormationView(roots,new THREE.Vector3(0,65,240),aspect);
+    const camera=new THREE.PerspectiveCamera(WAVE_ARRIVAL_FOV,aspect,3,50000);
+    camera.position.copy(view.cameraPos);camera.up.copy(view.cameraUp);camera.lookAt(view.lookTarget);camera.updateMatrixWorld();
+    const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion),up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);
+    for(const root of roots) for(const offset of [right,up]) for(const sign of [-1,1]) {
+      const p=root.position.clone().addScaledVector(offset,root.userData.presentationRadius*sign).project(camera);
+      assert.ok(Math.abs(p.x)<.95&&Math.abs(p.y)<.95,`whole ship is visible at aspect ${aspect}`);
+    }
+  }
+});
+
+test('a single arriving ship receives a close group presentation', () => {
+  const ship=new THREE.Object3D();ship.position.set(0,0,-120);ship.userData.presentationRadius=15;
+  const view=cameraFlow.waveFormationView([ship],new THREE.Vector3(0,65,240),16/9);
+  assert.ok(view.cameraPos.distanceTo(view.lookTarget)<95,'a lone fighter is not left tiny in a group-sized shot');
+});
+
 test('control returns only after camera position, aim, and field of view have settled', () => {
   const camera = new THREE.PerspectiveCamera(70), desired = new THREE.Vector3(2, 3, 10), look = new THREE.Vector3(0, 0, -20);
   camera.position.copy(desired);

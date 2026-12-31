@@ -403,6 +403,7 @@ let waveArrivalStarted = 0;
 let waveArrivalDurationMs = 0;
 let waveArrivalHoldUntil = 0;
 const waveArrivalCamera = new THREE.Vector3();
+let waveArrivalFov = WAVE_ARRIVAL_FOV;
 let arrivalControlLocked = false;
 let levelIntro: { sequence: ReturnType<typeof createLevelIntro>; elapsed: number; wingmanAdded: boolean; after: () => void } | null = null;
 let afterIntroCameraReturn: (() => void) | null = null;
@@ -612,12 +613,13 @@ function setArrivalFocusFromEnemies(): void {
     arrivalControlLocked = true;
     waveArrivalStarted = performance.now();
     waveArrivalDurationMs = Math.max(2300, Math.min(3000, enemies.getWaveApproachDuration() * 1000));
-    const view = waveArrivalView(roots, player.root.position, 0)!;
+    const view = waveArrivalView(roots, player.root.position, 0, null, camera.aspect)!;
     waveArrivalCamera.copy(view.cameraPos);
     arrivalFocusTarget = view.lookTarget; arrivalFocusCamera = view.cameraPos; arrivalFocusUp = view.cameraUp;
     arrivalFocusUntil = waveArrivalStarted + waveArrivalDurationMs;
     camera.position.copy(view.cameraPos); camera.up.copy(view.cameraUp); camera.lookAt(view.lookTarget);
-    smoothedLook.copy(view.lookTarget); camera.fov = WAVE_ARRIVAL_FOV; camera.updateProjectionMatrix();
+    waveArrivalFov = view.fov;
+    smoothedLook.copy(view.lookTarget); camera.fov = view.fov; camera.updateProjectionMatrix();
     return;
   }
   if (!roots.length) {
@@ -760,8 +762,9 @@ function update() {
       waveArrivalHoldUntil = phase.holdUntil;
       arrivalFocusUntil = phase.focusUntil;
       const view = !phase.active ? null : phase.holdUntil > 0
-        ? waveFormationView(roots, waveArrivalCamera) : waveArrivalView(roots, player.root.position, progress, waveArrivalCamera);
+        ? waveFormationView(roots, waveArrivalCamera, camera.aspect) : waveArrivalView(roots, player.root.position, progress, waveArrivalCamera, camera.aspect);
       if (view) {
+        waveArrivalFov = phase.holdUntil > 0 ? WAVE_ARRIVAL_FOV : (view.fov ?? WAVE_ARRIVAL_FOV);
         arrivalFocusTarget = view.lookTarget; arrivalFocusCamera = view.cameraPos; arrivalFocusUp = view.cameraUp;
       } else followingWaveArrival = false;
     }
@@ -927,8 +930,9 @@ function updateCamera(delta: number) {
   // Dynamic FOV tied to throttle
   const baseFov = mobileFlightFov(70, camera.aspect, IS_MOBILE);
   const waveZoom = followingWaveArrival && now < arrivalFocusUntil;
-  const targetFov = waveZoom ? mobileFlightFov(WAVE_ARRIVAL_FOV, camera.aspect, IS_MOBILE) : THREE.MathUtils.lerp(baseFov, baseFov + 10, throttle);
+  const targetFov = waveZoom ? waveArrivalFov : THREE.MathUtils.lerp(baseFov, baseFov + 10, throttle);
   camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, focusing || arrivalControlLocked ? followBlend : flightCameraBlend(.1, delta));
+  if (waveZoom) camera.fov = Math.max(camera.fov, targetFov);
   if (arrivalControlLocked && !focusing && !arrivalFocusQueued && flightCameraSettled(camera, desiredPosition, smoothedLook, flightLookTarget, targetFov)) {
     camera.position.copy(desiredPosition); smoothedLook.copy(flightLookTarget); camera.lookAt(smoothedLook);
     camera.fov = targetFov; arrivalControlLocked = false;
