@@ -1075,6 +1075,16 @@ body.is-touch #hud .bar-fill.speed {
   font: 600 12px/1.2 sans-serif; letter-spacing: .12em; white-space: nowrap;
 }
 .cruiser-warning[hidden] { display: none; }
+.enemy-presentation-caption {
+  top: auto; bottom: max(25%, 150px); text-align: center;
+  max-width: calc(100vw - 32px); white-space: normal;
+  color: #ffd1d1; background: rgba(32, 4, 6, .88);
+  border-color: rgba(255, 88, 88, .8); box-shadow: 0 0 18px rgba(255, 48, 48, .25);
+}
+.enemy-presentation-caption[hidden] { display: none; }
+.enemy-presentation-kicker, .enemy-presentation-name { display: block; font: inherit; letter-spacing: inherit; }
+.enemy-presentation-name { margin-top: 3px; }
+@media (max-height: 500px) { .enemy-presentation-caption { bottom: 30%; padding: 5px 16px; } }
 canvas { filter: brightness(var(--scene-brightness, 1)); }
 body.roll-blur canvas { filter: brightness(var(--scene-brightness, 1)) blur(1.4px) saturate(1.2); }
 #fullscreen-button-wrapper { display:flex; gap:8px; align-items:center; }

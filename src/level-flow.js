@@ -28,6 +28,22 @@ export function presentationTypes(level, types, seen) {
   return [...new Set(types.filter(type => !seen.has(type) && (level === 1 || (level === 2 && type === 'shuttle'))))];
 }
 
+const ENEMY_PRESENTATION_NAMES = Object.freeze({
+  fighter: 'TIE Fighter',
+  patrol: 'TIE/ln Fighter',
+  interceptor: 'TIE Interceptor',
+  'alpha-wing': 'TIE Advanced x1',
+  shuttle: 'Prom klasy Lambda'
+});
+
+export function enemyPresentationName(type) {
+  return Object.hasOwn(ENEMY_PRESENTATION_NAMES, type) ? ENEMY_PRESENTATION_NAMES[type] : '';
+}
+
+export function enemyPresentationCaption({ type, now, until, followingWave, playing, loading }) {
+  return playing && !loading && !followingWave && now < until ? enemyPresentationName(type) : '';
+}
+
 const LEVEL_TWO_WAVES = [
   { fighters: 3, interceptors: 1, includeAlpha: false },
   { fighters: 3, interceptors: 2, includeAlpha: false },

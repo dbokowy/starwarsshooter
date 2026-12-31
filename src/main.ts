@@ -12,7 +12,7 @@ import { createCapitalDefense } from './capital-defense.js';
 import { createSpaceDust, createStarfield, createSun, loadEnvironment, loadStarDestroyer, setupLights } from './environment.js';
 import { setEnvironmentLightingLevel } from './environment-lighting.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { nextEncounter, levelTwoWave, debugWave, FIRST_WAVE_DELAY_MS, ALLY_REINFORCEMENT_LEAD_MS, reinforcementDelay, presentationTypes, presentationBlend, resultRetryLevel, cruiserWaveUnlocked, deathStarWaveUnlocked } from './level-flow.js';
+import { nextEncounter, levelTwoWave, debugWave, FIRST_WAVE_DELAY_MS, ALLY_REINFORCEMENT_LEAD_MS, reinforcementDelay, presentationTypes, presentationBlend, enemyPresentationCaption, resultRetryLevel, cruiserWaveUnlocked, deathStarWaveUnlocked } from './level-flow.js';
 import { carryFlightCamera, flightCameraBlend, moveFlightTowardBackdrop, resetFlightView } from './level-view.js';
 import { createLevelIntro, firstLevelStartQuaternion } from './level-intro.js';
 import { prepareLevelAssets } from './level-loading.js';
@@ -367,7 +367,10 @@ let arrivalFocusUntil = 0;
 let arrivalFocusTarget: THREE.Vector3 | null = null;
 let arrivalFocusCamera: THREE.Vector3 | null = null;
 let arrivalFocusUp: THREE.Vector3 | null = null;
-let arrivalFocusQueued: { lookTarget: THREE.Vector3; cameraPos: THREE.Vector3; cameraUp: THREE.Vector3 } | null = null;
+let arrivalFocusQueued: { type: EnemyType; lookTarget: THREE.Vector3; cameraPos: THREE.Vector3; cameraUp: THREE.Vector3 } | null = null;
+let presentedEnemyType: EnemyType | null = null;
+const enemyCaption = document.getElementById('enemy-presentation-caption');
+const enemyCaptionName = document.getElementById('enemy-presentation-name');
 let followingWaveArrival = false;
 let waveArrivalStarted = 0;
 let waveArrivalDurationMs = 0;
@@ -392,6 +395,13 @@ let settingsPanel: ReturnType<typeof createSettingsPanel> | null = null;
 const settingsWaiters: Array<() => void> = [];
 function waitForSettingsClose(): Promise<void> {
   return settingsOpen ? new Promise(resolve => settingsWaiters.push(resolve)) : Promise.resolve();
+}
+function updateEnemyCaption(now: number): void {
+  const name = enemyPresentationCaption({ type: presentedEnemyType, now, until: arrivalFocusUntil,
+    followingWave: followingWaveArrival, playing: gameStarted && !player.isDestroyed() && !levelIntro && !afterIntroCameraReturn,
+    loading: levelLoading || levelTransition || !arrivalFocusCamera });
+  if (enemyCaptionName && enemyCaptionName.textContent !== name) enemyCaptionName.textContent = name;
+  if (enemyCaption) enemyCaption.hidden = !name;
 }
 function renderScene(): void {
   if (gameSettings.lighting === 1) { renderer.render(scene, camera); return; }
@@ -483,6 +493,7 @@ function updateLevelIntro(delta: number): void {
 }
 
 function setArrivalFocusFromEnemies(): void {
+  presentedEnemyType = null;
   const roots = enemies.getEnemyRoots();
   followingWaveArrival = roots.length > 0;
   if (followingWaveArrival) {
@@ -606,6 +617,7 @@ function update() {
   const delta = clock.getDelta();
   const elapsed = Math.max(0, clock.getElapsedTime() - totalSettingsPause / 1000);
   const now = performance.now();
+  updateEnemyCaption(now);
   if (settingsOpen) { renderScene(); return; }
   if (levelLoading) return;
   const introWasActive = !!levelIntro;
@@ -639,6 +651,7 @@ function update() {
       if (now < arrivalFocusUntil) {
         arrivalFocusQueued = typeFocusTarget;
       } else {
+        presentedEnemyType = typeFocusTarget.type;
         arrivalFocusTarget = typeFocusTarget.lookTarget;
         arrivalFocusCamera = typeFocusTarget.cameraPos;
         arrivalFocusUp = typeFocusTarget.cameraUp;
@@ -646,6 +659,7 @@ function update() {
       }
     }
     if (arrivalFocusQueued && now >= arrivalFocusUntil) {
+      presentedEnemyType = arrivalFocusQueued.type;
       arrivalFocusTarget = arrivalFocusQueued.lookTarget;
       arrivalFocusCamera = arrivalFocusQueued.cameraPos;
       arrivalFocusUp = arrivalFocusQueued.cameraUp;
@@ -655,6 +669,7 @@ function update() {
     const isPresenting = arrivalFocusTarget && arrivalFocusCamera && now < arrivalFocusUntil;
     showEnemyBars = !isPresenting;
   }
+  updateEnemyCaption(now);
   updateCamera(delta);
   nebulaBackdrop.update();
   if (level === 2 && levelTwoSun) updateLevelTwoSunPosition(levelTwoSun, camera);
