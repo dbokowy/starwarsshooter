@@ -19,6 +19,7 @@ import { getLevelTwoLoadingTip, LEVEL_TWO_MIN_LOADING_MS, prepareLevelAssets } f
 import { isEnemyPresentation, renderWithoutFrozenCombat } from './presentation-visibility.js';
 import { createPowerups, TURBO_DURATION } from './powerups.js';
 import { createTorpedoSystem } from './torpedoes.js';
+import { createTorpedoPreloader } from './torpedo-preload.js';
 import { loadP07 } from './p07-asset.mjs';
 import { segmentHitsSphere } from './swept-sphere.js';
 import { waveArrivalView, waveArrivalPhase, waveFormationView, WAVE_ARRIVAL_FOV, flightCameraSettled } from './wave-arrival-camera.js';
@@ -422,14 +423,8 @@ const torpedoes = createTorpedoSystem({
   isBlocked: (from: THREE.Vector3, to: THREE.Vector3, radius: number) => hitBattlefieldWreck(from, to, radius),
   onBlocked: (point: THREE.Vector3) => explosions.trigger(point, 10, undefined, { scaleMultiplier: .5, intensity: 1 })
 });
-let torpedoAssetLoading: Promise<void> | null = null;
-function prepareTorpedoes(): void {
-  if (torpedoes.ready || torpedoAssetLoading) return;
-  torpedoAssetLoading = loadP07({lite: true, url: `${ASSETS_PATH}/p-07-lite.glb`})
-    .then(asset => torpedoes.setAsset(asset))
-    .catch(error => { console.warn('Nie udało się załadować torpedy P-07:', error); })
-    .finally(() => { torpedoAssetLoading = null; });
-}
+const prepareTorpedoes = createTorpedoPreloader({ torpedoes,
+  load: () => loadP07({lite: true, url: `${ASSETS_PATH}/p-07-lite.glb`}) });
 const powerups = createPowerups({ scene, player: player.root,
   isSafe: (point: THREE.Vector3, radius: number) => {
     const area = level === 2 ? LEVEL_TWO_PLAY_AREA : PLAY_AREA;
@@ -1879,7 +1874,6 @@ function loadLevelTwoDestroyer(): void {
 function setLevelEnvironment(nextLevel: number): void {
   resetPowerups();
   torpedoes.setLevel(nextLevel);
-  if (nextLevel === 2) prepareTorpedoes();
   capitalDefense.reset();
   player.setPlayArea(nextLevel === 2 ? LEVEL_TWO_PLAY_AREA : PLAY_AREA);
   if (nextLevel !== 1) cruiserAttack.reset();
@@ -2044,6 +2038,7 @@ async function startLevelTwo(): Promise<void> {
       { name: 'wrak', load: async () => { if (!await destroyedCapital.setActive(true)) throw Error('brak wraku'); } },
       { name: 'pole odpadków', load: async () => { if (!await debrisController.setActive(true)) throw Error('brak odpadków'); } },
       { name: 'myśliwce', load: () => enemies.preloadLevelTwo() },
+      { name: 'torpeda P-07', load: prepareTorpedoes },
       { name: 'fragmenty eksplozji', load: async () => { await explosionDebris.preload(); if (explosionDebris.group.children.length < 3) throw Error('brak fragmentow'); } }
     ];
     await prepareLevelAssets(tasks, (completed: number, total: number) => {

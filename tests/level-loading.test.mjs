@@ -1,6 +1,32 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { prepareLevelAssets, LEVEL_TWO_LOADING_TIPS, LEVEL_TWO_MIN_LOADING_MS, getLevelTwoLoadingTip } from '../src/level-loading.js';
+import { createTorpedoPreloader } from '../src/torpedo-preload.js';
+
+test('level loading waits for P-07 readiness and shares the request', async () => {
+  let release, calls = 0;
+  const delayed = new Promise(resolve => { release = resolve; });
+  const torpedoes = {ready:false, setAsset(asset){this.ready=!!asset;}};
+  const preload = createTorpedoPreloader({torpedoes, load:() => {calls++;return delayed;}});
+  const first = preload(), second = preload();
+  let finished = false;
+  const transition = prepareLevelAssets([{name:'torpeda P-07',load:preload}],()=>{}).then(()=>{finished=true;});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(calls,1); assert.equal(finished,false); assert.equal(torpedoes.ready,false);
+  release({create(){}}); await Promise.all([first,second,transition]);
+  assert.equal(torpedoes.ready,true); assert.equal(finished,true);
+  await preload(); assert.equal(calls,1,'returning to the map reuses the loaded model');
+});
+
+test('a failed P-07 load blocks the level and can be retried', async () => {
+  let calls=0;
+  const torpedoes={ready:false,setAsset(asset){this.ready=!!asset;}};
+  const preload=createTorpedoPreloader({torpedoes,load:async()=>{if(++calls===1)throw Error('missing');return {create(){}};}});
+  await assert.rejects(prepareLevelAssets([{name:'torpeda P-07',load:preload}]),/torpeda P-07/);
+  assert.equal(torpedoes.ready,false);
+  await prepareLevelAssets([{name:'torpeda P-07',load:preload}]);
+  assert.equal(torpedoes.ready,true);assert.equal(calls,2);
+});
 
 test('level two selects one concise, level-specific hint and leaves time to read it', () => {
   assert.ok(LEVEL_TWO_LOADING_TIPS.length >= 3);
