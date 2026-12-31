@@ -1,12 +1,12 @@
 ﻿export const BINDING_LABELS = {
   pitchUp: 'Dziób w górę', pitchDown: 'Dziób w dół', yawLeft: 'Skręt w lewo', yawRight: 'Skręt w prawo',
   strafeLeft: 'Przesunięcie w lewo', strafeRight: 'Przesunięcie w prawo', up: 'Lot w górę', down: 'Lot w dół',
-  boost: 'Przyspieszenie / boost', rollLeft: 'Beczka w lewo', rollRight: 'Beczka w prawo', shoot: 'Strzał z klawiatury'
+  boost: 'Przyspieszenie / boost', turbo: 'Turbo (ładunek)', torpedo: 'Torpeda protonowa', rollLeft: 'Beczka w lewo', rollRight: 'Beczka w prawo', shoot: 'Strzał z klawiatury'
 };
 export const DEFAULT_BINDINGS = {
   pitchUp:['KeyW','ArrowUp'], pitchDown:['KeyS','ArrowDown'], yawLeft:['KeyA','ArrowLeft'], yawRight:['KeyD','ArrowRight'],
   strafeLeft:['KeyZ'], strafeRight:['KeyC'], up:['Space'], down:['ControlLeft'], boost:['ShiftLeft','ShiftRight'],
-  rollLeft:['KeyQ'], rollRight:['KeyE'], shoot:[]
+  rollLeft:['KeyQ'], rollRight:['KeyE'], shoot:[], turbo:['KeyF'], torpedo:['KeyR']
 };
 const storageKey='starwarsshooter.settings.v1';
 const reserved = new Set(['Escape','KeyT','Tab','F11']);
@@ -21,6 +21,11 @@ export function normalizeSettings(input={}) {
       const value=input.bindings[action];
       if (Array.isArray(value) && value.length<=2 && value.every(validCode)) bindings[action]=[...new Set(value)];
     }
+    // Migrate the former default R for turbo; retain unrelated custom bindings.
+    const oldTurbo = !Object.hasOwn(input.bindings, 'torpedo') && bindings.turbo.length === 1 && bindings.turbo[0] === 'KeyR';
+    if (oldTurbo) bindings.turbo = ['KeyF'];
+    if ((!Object.hasOwn(input.bindings, 'turbo') || oldTurbo) && Object.entries(bindings).some(([action, codes]) => action !== 'turbo' && codes.includes('KeyF'))) bindings.turbo = [];
+    if (!Object.hasOwn(input.bindings, 'torpedo') && Object.entries(bindings).some(([action, codes]) => action !== 'torpedo' && codes.includes('KeyR'))) bindings.torpedo = [];
     // Invalid or conflicting persisted input must not make controls unusable.
     for (const action of Object.keys(bindings)) {
       if (bindings[action].some(code=>claimed.has(code))) return normalizeSettings({...input, bindings:null});

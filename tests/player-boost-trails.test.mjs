@@ -78,3 +78,23 @@ test('presentation pauses translation and rotation without changing saved speed,
     assert.ok(p.root.position.distanceTo(pos)>1, 'movement resumes afterwards');
   } finally {globalThis.document=originalDocument;await server.close();}
 });
+
+test('player model omits rigid wingtip cylinders while keeping curved wakes and engine flames', async () => {
+  const server = await createServer({configFile:false, server:{middlewareMode:true, hmr:false, watch:null}, appType:'custom'});
+  const originalDocument = globalThis.document;
+  try {
+    globalThis.document = {createElement: () => ({width:0,height:0,getContext: () => ({createRadialGradient: () => ({addColorStop(){}}),fillRect(){}})})};
+    const { PlayerController } = await server.ssrLoadModule('/src/player.ts');
+    const tips=[new THREE.Vector3(-6,2,4.8),new THREE.Vector3(-6,-2,4.8),new THREE.Vector3(7,2,4.8),new THREE.Vector3(7,-2,4.8)];
+    const scene=new THREE.Scene(), loader={load:(_path,done)=>done({scene:new THREE.Group()})};
+    const config={baseSpeed:4.6,boostMultiplier:26.0869565217,maxHealth:100,strafeSpeed:18,flameOffsets:tips,muzzleOffsets:tips};
+    const player=new PlayerController(loader,scene,config,{minZ:-5000,maxZ:5000,minX:-5000,maxX:5000,minY:-5000,maxY:5000},{});
+    await player.loadModel('test',new THREE.Euler(),1);
+    player.currentSpeed=160;
+    for(let i=0;i<5;i++){player.update(.05,{boost:true,overboost:true});player.updateFlames(i*.05);}
+    const rigid=player.root.children.filter(node=>node.isMesh && node.geometry.type==='CylinderGeometry' && node.geometry.parameters.height===4.2);
+    assert.equal(rigid.length,0,'old rigid cylinders do not attach to player');
+    assert.equal(player.root.children.filter(node=>node.isGroup && node.userData.offset).length,4,'engine flames remain');
+    assert.ok(scene.getObjectByName('player-boost-wing-trails').geometry.drawRange.count>0,'curved wakes remain');
+  } finally {globalThis.document=originalDocument; await server.close();}
+});

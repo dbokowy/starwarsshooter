@@ -45,3 +45,28 @@ test('the camera remains in front of an approach and returns the same anchor', (
   assert.ok(end.cameraPos.distanceTo(anchor)<1e-9,'camera does not travel with the wave');
   assert.ok(end.cameraPos.distanceTo(end.lookTarget)<first.cameraPos.distanceTo(first.lookTarget)*.4,'ships approach the fixed camera');
 });
+
+test('level one holds the complete formation after arrival before returning the camera', () => {
+  assert.equal(typeof cameraFlow.waveArrivalPhase, 'function');
+  const state = {level:1, now:2700, arrivalEnd:2700, holdUntil:0, allArrived:false, hasShips:true};
+  let phase = cameraFlow.waveArrivalPhase(state);
+  assert.equal(phase.active,true,'a slow ship must not end the camera shot');
+  phase = cameraFlow.waveArrivalPhase({...state, now:2900, allArrived:true});
+  assert.equal(phase.active,true); assert.equal(phase.holdUntil,4900);
+  assert.equal(cameraFlow.waveArrivalPhase({...state, now:4800, allArrived:true, holdUntil:phase.holdUntil}).active,true);
+  assert.equal(cameraFlow.waveArrivalPhase({...state, now:4900, allArrived:true, holdUntil:phase.holdUntil}).active,false);
+  assert.equal(cameraFlow.waveArrivalPhase({...state, now:2900, allArrived:true, hasShips:false}).active,false);
+  assert.equal(cameraFlow.waveArrivalPhase({...state, level:2, now:2700, allArrived:false}).active,false,'level two keeps its current timing');
+});
+
+test('the group presentation moves the camera closer while retaining the whole formation in frame', () => {
+  assert.equal(typeof cameraFlow.waveFormationView, 'function');
+  const roots=[[-88,0],[-44,36],[0,0],[44,36],[88,0]].map(([x,y])=>{const r=new THREE.Object3D();r.position.set(x,y,-120);return r;});
+  const anchor=new THREE.Vector3(0,65,240), original=waveArrivalView(roots,new THREE.Vector3(),1,anchor);
+  const view=cameraFlow.waveFormationView(roots,anchor);
+  assert.ok(view.cameraPos.distanceTo(view.lookTarget)<original.cameraPos.distanceTo(original.lookTarget)*.9, 'the camera moves closer for the formation shot');
+  const camera=new THREE.PerspectiveCamera(WAVE_ARRIVAL_FOV,16/9,3,50000);
+  camera.position.copy(view.cameraPos);camera.up.copy(view.cameraUp);camera.lookAt(view.lookTarget);camera.updateMatrixWorld();
+  for(const root of roots){const p=root.position.clone().project(camera);assert.ok(Math.abs(p.x)<.9&&Math.abs(p.y)<.9,'each ship remains comfortably in the shot');}
+  assert.equal(cameraFlow.waveFormationView([],anchor),null);
+});

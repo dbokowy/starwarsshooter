@@ -3,14 +3,31 @@ import * as THREE from 'three';
 // Keep MeshBasicMaterial so player, escort and instanced background effects
 // share the same tint/opacity controls while softly fading each plume.
 function softenFlame(material: THREE.MeshBasicMaterial): void {
+  const clock = { value: 0 };
+  material.userData.flameClock = clock;
   material.onBeforeCompile = shader => {
+    shader.uniforms = shader.uniforms || {};
+    shader.uniforms.flameTime = clock;
     shader.vertexShader = 'varying vec2 vFlameUv;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nvFlameUv = uv;');
-    shader.fragmentShader = 'varying vec2 vFlameUv;\n' + shader.fragmentShader.replace(
+    shader.vertexShader = 'varying float vFlameFacing;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>', `#include <project_vertex>
+        vec3 plumeNormal = normal;
+        #ifdef USE_INSTANCING
+          mat3 instanceNormal = mat3(instanceMatrix);
+          plumeNormal /= max(vec3(dot(instanceNormal[0], instanceNormal[0]), dot(instanceNormal[1], instanceNormal[1]), dot(instanceNormal[2], instanceNormal[2])), vec3(0.00001));
+          plumeNormal = instanceNormal * plumeNormal;
+        #endif
+        vFlameFacing = abs(dot(normalize(normalMatrix * plumeNormal), normalize(-mvPosition.xyz)));`);
+    shader.fragmentShader = 'uniform float flameTime;\nvarying vec2 vFlameUv;\nvarying float vFlameFacing;\n' + shader.fragmentShader.replace(
       '#include <dithering_fragment>',
-      'float flameFade = pow(max(0.0, 1.0 - vFlameUv.y), 1.2);\ngl_FragColor.a *= flameFade;\n#include <dithering_fragment>');
+      `float flameFade = 1.0 - smoothstep(0.05, 1.0, vFlameUv.y);
+       float softEdge = mix(0.25, 1.0, pow(clamp(vFlameFacing, 0.0, 1.0), 0.8));
+       float flow = 0.88 + 0.12 * sin(vFlameUv.y * 19.0 - flameTime * 3.0 + 1.8 * sin(vFlameUv.x * 6.283185 + flameTime * 0.4));
+       gl_FragColor.a *= flameFade * softEdge * flow;
+       #include <dithering_fragment>`);
   };
-  material.customProgramCacheKey = () => 'soft-engine-flame-v1';
+  material.customProgramCacheKey = () => 'soft-engine-flame-v2';
 }
 
 export class EngineFlames {
@@ -19,7 +36,7 @@ export class EngineFlames {
   private readonly coreMaterial: THREE.MeshBasicMaterial;
   private readonly glowMaterial: THREE.MeshBasicMaterial;
   private readonly coreGeometry: THREE.ConeGeometry;
-  private readonly glowGeometry: THREE.ConeGeometry;
+  private readonly glowGeometry: THREE.CylinderGeometry;
   private readonly sparksPerFlame = 12;
   private readonly hotCoreColor = new THREE.Color(0x009cff);
   private readonly hotGlowColor = new THREE.Color(0xff7bcc);
@@ -50,7 +67,7 @@ export class EngineFlames {
     const coreHeight = 2.6;
     const glowHeight = 4.2;
     this.coreGeometry = new THREE.ConeGeometry(0.38, coreHeight, 24, 1, true);
-    this.glowGeometry = new THREE.ConeGeometry(0.75, glowHeight, 24, 1, true);
+    this.glowGeometry = new THREE.CylinderGeometry(0.95, 0.42, glowHeight, 24, 1, true);
     // Move origin to the base so scaling only extends backward.
     this.coreGeometry.translate(0, coreHeight / 2, 0);
     this.glowGeometry.translate(0, glowHeight / 2, 0);
@@ -139,8 +156,9 @@ export class EngineFlames {
           const material = child.material as THREE.Material & { opacity: number };
           const isGlow = child === flame.children[0];
           const isCore = child === flame.children[1];
-          const boostedOpacity = isCore ? targetOpacity * 1.4 : targetOpacity;
+          const boostedOpacity = isCore ? targetOpacity * 1.4 : targetOpacity * 0.55;
           material.opacity = THREE.MathUtils.lerp(material.opacity, Math.min(1, boostedOpacity), 0.2);
+          material.userData.flameClock.value = time + idx * 0.63;
 
           const boostHeat = THREE.MathUtils.clamp((boostNorm - 0.8) / 0.2, 0, 1);
           const baseColor = (child.userData.baseColor as THREE.Color) ?? material.color.clone();
@@ -155,19 +173,19 @@ export class EngineFlames {
         const attr = sparks.geometry.getAttribute('position') as THREE.BufferAttribute;
         for (let i = 0; i < attr.count; i += 1) {
           const age = (time * .45 + i * .618034 + idx * .13) % 1;
-          const radial = (.08 + (i % 4) * .045) * (1 - age * .45);
+          const radial = (.08 + (i % 4) * .045) * (1 + age * 1.8);
           const angle = i * 2.399963 + idx * .7;
           const x = Math.cos(angle) * radial;
           const z = Math.sin(angle) * radial;
-          const y = .08 + age * 1.5;
+          const y = .08 + age * 3.2;
           attr.setXYZ(i, x, y, z);
         }
         attr.needsUpdate = true;
         const sm = sparks.material as THREE.PointsMaterial;
         sm.color.copy(this.normalSparkColor).lerp(this.damagedCoreColor, fault);
-        const sparkOpacity = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.18, 0.48, flare) * (1 + Math.sin(time * 9 + idx)), 0, 0.8);
+        const sparkOpacity = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.05, 0.14, flare) * (1 + Math.sin(time * 9 + idx)), 0, 0.28);
         sm.opacity = sparkOpacity;
-        sm.size = THREE.MathUtils.lerp(0.2, 0.42, flare);
+        sm.size = THREE.MathUtils.lerp(0.14, 0.28, flare);
         sparks.scale.setScalar(1 + Math.abs(leanStrength) * 0.1);
         sparks.scale.z *= 1 + (-sideSign * leanStrength) * 0.12;
       }

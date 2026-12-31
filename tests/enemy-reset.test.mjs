@@ -62,6 +62,25 @@ test('destroyed active enemies request the brighter cloud flash', async () => {
   } finally { await server.close(); }
 });
 
+test('torpedoes destroy fighters in one hit and a full-health Lambda in two', async () => {
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});
+  try {
+    const {EnemySquadron,EnemyType}=await server.ssrLoadModule('/src/enemy.ts');
+    const squad=new EnemySquadron({},new THREE.Scene(),'',{},false), destroyed=[];
+    squad.setActive(true);squad.destroyEnemy=()=>{};squad.updateHealthFill=()=>{};squad.updateShieldFill=()=>{};
+    const fighter={root:new THREE.Object3D(),type:EnemyType.AlphaWing,health:12,shield:12,archetype:{health:12},boundingRadius:8};
+    const shuttle={root:new THREE.Object3D(),type:EnemyType.Shuttle,health:18,shield:18,archetype:{health:18},boundingRadius:12};
+    squad.enemies.push(fighter,shuttle);
+    assert.equal(squad.hitByTorpedo(fighter.root,t=>destroyed.push(t)),true);
+    assert.deepEqual(destroyed,[EnemyType.AlphaWing]);assert.equal(squad.enemies.length,1);
+    assert.equal(squad.hitByTorpedo(shuttle.root,t=>destroyed.push(t)),false);
+    assert.equal(shuttle.shield,0);assert.equal(shuttle.health,9);
+    assert.equal(squad.hitByTorpedo(shuttle.root,t=>destroyed.push(t)),true);
+    assert.deepEqual(destroyed,[EnemyType.AlphaWing,EnemyType.Shuttle]);assert.equal(squad.enemies.length,0);
+    assert.equal(squad.hitByTorpedo(shuttle.root,t=>destroyed.push(t)),false,'a destroyed target is counted once');
+  } finally {await server.close()}
+});
+
 test('active enemy guns aim within the forward 180 degrees but never shoot behind', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
   try {
@@ -553,4 +572,28 @@ test('arriving fighters and shuttle face the wave camera throughout the approach
       }
     }
   } finally {await server.close()}
+});
+
+test('first-level destroyer approach keeps a separated formation in front of the player and holds it for the group shot', async () => {
+  const {waveArrivalView} = await import('../src/wave-arrival-camera.js');
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});
+  try {
+    const {EnemySquadron,EnemyType}=await server.ssrLoadModule('/src/enemy.ts');
+    const scene=new THREE.Scene(), squad=new EnemySquadron({},scene,'',{},false), model=new THREE.Group();
+    model.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial()));
+    squad.prefabs[EnemyType.Fighter]={scene:model,size:new THREE.Vector3(12,12,12)};
+    squad.ensurePrefabs=async()=>{};squad.createHitFlash=()=>new THREE.Sprite();
+    const player={root:new THREE.Object3D()}, origin=new THREE.Vector3(20000,-120,7000);
+    await squad.reset(3,player,origin);squad.setActive(true);
+    const roots=squad.getEnemyRoots(), camera=new THREE.PerspectiveCamera(44,16/9,3,50000);
+    const view=waveArrivalView(roots,player.root.position);camera.position.copy(view.cameraPos);
+    for(let i=0;i<60;i++) squad.update(.05,player,camera,[],1000+i*50,()=>{},()=>{},false,[],false,()=>{},true,undefined,true);
+    assert.ok(squad.enemies.every(e=>e.approachProgress===1));
+    const positions=roots.map(r=>r.position.clone());
+    for(let i=0;i<positions.length;i++)for(let j=i+1;j<positions.length;j++) assert.ok(positions[i].distanceTo(positions[j])>=40,'ships remain distinct in formation');
+    const center=positions.reduce((a,p)=>a.add(p),new THREE.Vector3()).multiplyScalar(1/positions.length);
+    assert.ok(center.distanceTo(player.root.position)<200,'formation finishes close to the player');
+    for(let i=0;i<10;i++) squad.update(.05,player,camera,[],4000+i*50,()=>{},()=>{},false,[],false,()=>{},true,undefined,true);
+    roots.forEach((root,i)=>assert.ok(root.position.distanceTo(positions[i])<.001,'arrived ships remain in the group shot'));
+  } finally { await server.close(); }
 });

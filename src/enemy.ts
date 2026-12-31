@@ -271,6 +271,7 @@ export class EnemySquadron {
     approachDirection.normalize();
     const approachRotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), approachDirection);
     const approachFocusOffset = approachDirection.clone().multiplyScalar(-120);
+    const formationApproach = !!stationApproach || !!formationOrigin;
     const waveApproachDuration = THREE.MathUtils.clamp(origin.distanceTo(player.root.position) / 350, 5, 9) / 4 / 1.1;
     const spreadOffsets = [
       [0, 0], [44, 36], [-44, 36], [88, 0], [-88, 0],
@@ -330,7 +331,7 @@ export class EnemySquadron {
       const radius = 130 + Math.random() * 50;
       const formationOffset = formationOffsets[i % formationOffsets.length].clone();
       const spread = spreadOffsets[i % spreadOffsets.length];
-      const approachOffset = stationApproach
+      const approachOffset = formationApproach
         ? new THREE.Vector3(spread[0], spread[1], 0).applyQuaternion(approachRotation)
         : formationOffset;
 
@@ -342,7 +343,7 @@ export class EnemySquadron {
             .multiplyScalar(radius)
         )
         .add(formationOffset);
-      if (stationApproach) targetPos.copy(player.root.position).add(approachFocusOffset).add(approachOffset);
+      if (formationApproach) targetPos.copy(player.root.position).add(approachFocusOffset).add(approachOffset);
 
       const startPos = origin.clone().add(approachOffset);
       root.position.copy(startPos);
@@ -372,8 +373,8 @@ export class EnemySquadron {
         approachDuration: stationApproach ? waveApproachDuration : this.approachDuration,
         approachStart: startPos,
         approachTarget: targetPos,
-        approachOffset: stationApproach ? approachOffset : undefined,
-        approachFocusOffset: stationApproach ? approachFocusOffset : undefined,
+        approachOffset: formationApproach ? approachOffset : undefined,
+        approachFocusOffset: formationApproach ? approachFocusOffset : undefined,
         arrivalGraceUntil: 0,
         arrivalSoundPlayed: false,
         arrivalSoundDelayMs: i * this.arrivalSoundStaggerMs + Math.random() * 300,
@@ -465,7 +466,8 @@ export class EnemySquadron {
     closeCombat = false,
     onAllyHit: (escort: THREE.Object3D, damage: number) => void = () => {},
     combatPaused = false,
-    projectileBlocked?: (from: THREE.Vector3, to: THREE.Vector3) => boolean
+    projectileBlocked?: (from: THREE.Vector3, to: THREE.Vector3) => boolean,
+    holdArrived = false
   ): void {
     if (!this.active) return;
     const playerPos = player.root.position;
@@ -480,7 +482,7 @@ export class EnemySquadron {
         enemy.justArrived = false;
       }
       const isIdle = enemy.idleUntil > now;
-      if (!isIdle) {
+      if (!isIdle && !(holdArrived && enemy.approachProgress >= 1)) {
         const wasApproaching = enemy.approachProgress < 1;
         this.updateMovement(enemy, delta, attackPos, obstacles, attackPos !== playerPos, closeCombat, combatPaused);
         this.updateOrientation(enemy, attackPos, combatPaused && wasApproaching ? camera.position : undefined);
@@ -764,10 +766,38 @@ export class EnemySquadron {
     return this.active ? this.enemies : [];
   }
 
+  getProjectileMeshes(): THREE.Object3D[] {
+    return this.bullets.map(bullet => bullet.mesh);
+  }
+
   hitByAlly(root: THREE.Object3D, onEnemyDestroyed: (type: EnemyType) => void, hitPoint?: THREE.Vector3): void {
     if (!this.active) return;
     const index = this.enemies.findIndex(enemy => enemy.root === root);
     if (index >= 0) this.damageEnemy(index, onEnemyDestroyed, hitPoint);
+  }
+
+  // Return true only when this impact actually destroyed an active enemy.
+  hitByTorpedo(root: THREE.Object3D, onEnemyDestroyed: (type: EnemyType) => void, hitPoint?: THREE.Vector3): boolean {
+    if (!this.active) return false;
+    const index = this.enemies.findIndex(enemy => enemy.root === root);
+    if (index < 0) return false;
+    const enemy = this.enemies[index];
+    if (enemy.type === EnemyType.Shuttle) {
+      enemy.shield = 0;
+      enemy.health = Math.max(0, enemy.health - enemy.archetype.health / 2);
+      this.updateShieldFill(enemy); this.updateHealthFill(enemy);
+      if (enemy.health > 0) {
+        enemy.electricDamage ??= createElectricDamage({ root: enemy.root, size: enemy.boundingRadius * .85 });
+        enemy.electricDamage.setSeverity((1 - enemy.health / enemy.archetype.health) / .75);
+        enemy.electricDamage.setDamaged(true);
+        enemy.impactEffect?.trigger(hitPoint, false);
+        return false;
+      }
+    }
+    this.destroyEnemy(enemy);
+    this.enemies.splice(index, 1);
+    onEnemyDestroyed(enemy.type);
+    return true;
   }
 
   debugExplodeOne(): EnemyType | null {
@@ -1186,6 +1216,10 @@ export class EnemySquadron {
 
   getWaveApproachDuration(): number {
     return this.enemies.reduce((duration, enemy) => Math.max(duration, enemy.approachDuration), 0);
+  }
+
+  hasWaveArrived(): boolean {
+    return this.enemies.length > 0 && this.enemies.every(enemy => enemy.approachProgress >= 1);
   }
 
   getEnemyTypes(): EnemyType[] {

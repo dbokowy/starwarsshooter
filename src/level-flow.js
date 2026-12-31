@@ -2,6 +2,17 @@
 export const FIRST_WAVE_DELAY_MS = 10000;
 export const ALLY_REINFORCEMENT_LEAD_MS = 7000;
 
+/** Count the current life as one of the three; repeated damage cannot spend it twice. */
+export function createLives() {
+  let remaining = 3, alive = true;
+  return {
+    get remaining() { return remaining; },
+    lose() { if (!alive || remaining === 0) return false; alive = false; remaining -= 1; return true; },
+    revive() { if (alive || remaining === 0) return false; alive = true; return true; },
+    reset() { remaining = 3; alive = true; }
+  };
+}
+
 /** Use the wave that has actually spawned, not the next scheduled wave. */
 export function cruiserWaveUnlocked(level, activeWave) {
   return level === 1 && activeWave >= 4;

@@ -8,6 +8,10 @@
 </head>
 <body>
   <div id="crosshair"></div>
+  <div id="player-lives" class="player-lives" role="status" aria-live="polite" aria-label="Życia: 3 z 3">
+    <span class="player-lives-label">ŻYCIA</span>
+    <span class="player-lives-icons" aria-hidden="true"><span class="ally-icon life-icon"></span><span class="ally-icon life-icon"></span><span class="ally-icon life-icon"></span></span>
+  </div>
   <div id="enemy-presentation-caption" class="cruiser-warning enemy-presentation-caption" role="status" aria-live="polite" hidden>
     <span class="enemy-presentation-kicker">JEDNOSTKA WROGA</span>
     <span id="enemy-presentation-name" class="enemy-presentation-name"></span>
@@ -42,6 +46,8 @@
           <button id="mobile-roll-left" class="mobile-btn ghost icon-btn icon-roll-left"><span class="sr-only">Roll w lewo</span></button>
           <button id="mobile-roll-right" class="mobile-btn ghost icon-btn icon-roll-right"><span class="sr-only">Roll w prawo</span></button>
         </div>
+        <button id="mobile-turbo" class="mobile-turbo" type="button" disabled>⚡ TURBO</button>
+        <button id="mobile-torpedo" class="mobile-torpedo" type="button" hidden disabled>TORPEDA</button>
       </div>
     </div>
   </div>
@@ -54,6 +60,13 @@
         <div id="speed-bar-regen" class="bar-fill speed regen"></div>
         <div id="speed-bar" class="bar-fill speed"></div>
       </div>
+      <div id="turbo-hud" class="turbo-hud" role="status" aria-live="polite">
+        <span class="turbo-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13.5 2 5 13h6l-1 9 9-12h-6z"/></svg></span><span class="sr-only">Turbo: <b id="turbo-state">BRAK ŁADUNKU</b></span><kbd id="turbo-key">F</kbd>
+        <span class="turbo-meter" aria-hidden="true"><span id="turbo-meter-fill"></span></span>
+      </div>
+      <div id="torpedo-hud" class="torpedo-hud" role="status" aria-live="polite" hidden>
+        <span>TORPEDY P-07 <b id="torpedo-count">2 / 2</b></span><kbd id="torpedo-key">R</kbd><span id="torpedo-lock">SZUKAJ CELU</span>
+      </div>
     </div>
     <div class="bar bar-shield">
       <div class="bar-head">
@@ -64,8 +77,11 @@
       </div>
     </div>
   </div>
+  <div id="turbo-effect" aria-hidden="true"></div>
+  <div id="pickup-notice" role="status" aria-live="polite" hidden></div>
   <div id="settings-modal" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
     <div class="settings-card">
+      <div id="settings-view" class="settings-view">
       <header class="settings-header"><div><span class="settings-kicker">POK&#321;ADOWY PANEL</span><h2 id="settings-title">Ustawienia</h2><p>Gra jest wstrzymana</p></div><button id="settings-close" class="settings-close" aria-label="Zamknij ustawienia">&times;</button></header>
       <div class="settings-scroll">
         <section><h3>D&#378;wi&#281;k</h3>
@@ -81,12 +97,19 @@
         </section>
         <section class="settings-keys-section"><h3>Przypisanie klawiszy</h3><p class="settings-hint">Kliknij akcj&#281;, a nast&#281;pnie naci&#347;nij klawisz. Escape anuluje wyb&#243;r. Myszk&#261; nadal mo&#380;na strzela&#263;.</p><div id="settings-bindings" class="settings-bindings"></div><output id="settings-binding-status" class="settings-hint" aria-live="polite"></output></section>
       </div>
-      <footer class="settings-footer"><button id="settings-reset" class="toggle-btn">Przywr&#243;&#263; domy&#347;lne</button><button id="settings-done" class="settings-done">Wr&#243;&#263; do gry</button></footer>
+      <footer class="settings-footer"><button id="settings-lexicon" class="toggle-btn">Leksykon</button><button id="settings-reset" class="toggle-btn">Przywr&#243;&#263; domy&#347;lne</button><button id="settings-done" class="settings-done">Wr&#243;&#263; do gry</button></footer>
+      </div>
+      <section id="lexicon-view" class="lexicon-view" aria-labelledby="lexicon-title" hidden>
+        <header class="lexicon-header"><div><span class="settings-kicker">BAZA POK&#321;ADOWA</span><h2 id="lexicon-title">Leksykon</h2><p>Statki, wyposa&#380;enie i zasady gry</p></div><button id="lexicon-close" class="settings-close" aria-label="Wr&#243;&#263; do gry">&times;</button></header>
+        <div class="lexicon-body"><nav class="lexicon-navigation" aria-label="Has&#322;a leksykonu"><label for="lexicon-search">Znajd&#378; has&#322;o</label><input id="lexicon-search" type="search" placeholder="Szukaj statku lub mechaniki" autocomplete="off"><div id="lexicon-list"></div></nav><article id="lexicon-detail" class="lexicon-detail" aria-live="polite"></article></div>
+        <footer class="settings-footer lexicon-footer"><button id="lexicon-back" class="toggle-btn">Wr&#243;&#263;</button><span>Gra jest wstrzymana</span><button id="lexicon-done" class="settings-done">Wr&#243;&#263; do gry</button></footer>
+      </section>
     </div>
   </div>
   <div id="fullscreen-button-wrapper">
+    <button id="lexicon-open" class="lexicon-open" title="Leksykon gry">Leksykon</button>
     <button id="settings-open" class="settings-open" aria-label="Ustawienia (Escape)" title="Ustawienia (Escape)">&#9881;</button>
-    <button id="fullscreen-btn" class="icon-btn fullscreen-btn icon-fullscreen" aria-label="PeĹ‚ny ekran">
+    <button id="fullscreen-btn" class="icon-btn fullscreen-btn icon-fullscreen" aria-label="W&#322;&#261;cz pe&#322;ny ekran" aria-pressed="false" title="W&#322;&#261;cz pe&#322;ny ekran">
       <span class="sr-only">Pelny ekran</span>
     </button>
   </div>
@@ -139,6 +162,8 @@
         <li><strong id="help-pitch">W / S</strong> - pochylenie gora/dol</li>
         <li><strong id="help-yaw">A / D</strong> - obrot w lewo/prawo</li>
         <li><strong id="help-boost">Shift</strong> - przyspieszenie (kliknij dwukrotnie - boost)</li>
+        <li><strong id="help-turbo">F</strong> - użyj zebranego ładunku turbo</li>
+        <li><strong id="help-torpedo">R</strong> - wystrzel torpedę w namierzony cel (od drugiej mapy)</li>
         <li><strong>LPM</strong> - strzal</li>
         <li><strong>PPM</strong> - spojrzenie za X-winga (przytrzymaj)</li>
         <li><strong id="help-roll">Q / E</strong> - beczka w lewo / prawo</li>
@@ -147,6 +172,7 @@
         <li><strong>Lewy drazek</strong> - sterowanie</li>
         <li><strong>Ogien</strong> - strzal</li>
         <li><strong>Boost</strong> - przyspieszenie (stuknij 2x - boost)</li>
+        <li><strong>Turbo</strong> - użyj zebranego ładunku turbo</li>
         <li><strong>Roll L / Roll R</strong> - beczki unikowe</li>
       </ul>
       <button id="controls-close">Zaczynam</button>
@@ -168,12 +194,6 @@
       <div class="loading-text" role="status" aria-live="polite">Ladowanie...</div>
       <div class="loading-bar">
         <div class="loading-bar-fill"></div>
-      </div>
-      <div id="level-two-loading-hints" class="loading-level-tips" hidden>
-        <div class="loading-level-tips-title">Wskazówki</div>
-        <p>W ostatniej fali pojawi się prom Lambda. Ma wytrzymalszy kadłub i silniejsze działa niż zwykłe myśliwce TIE.</p>
-        <p>Masz trudności z wrogami? Schowaj się wśród konstrukcji wraku i manewruj między szczątkami, by zgubić pościg. Wrogowie też mogą rozbić się o przeszkody — uważaj na kolizje.</p>
-        <p>Ciężkie działa krążowników niszczą myśliwce i mniejsze przeszkody jednym trafieniem. Uważaj także na ogień sojuszników.</p>
       </div>
       <div class="loading-actions" hidden>
         <button id="loading-retry" type="button">Spróbuj ponownie</button>

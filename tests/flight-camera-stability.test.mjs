@@ -3,6 +3,21 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import * as view from '../src/level-view.js';
 
+test('flight camera improves distant depth precision without clipping the chase view', () => {
+  assert.ok(view.FLIGHT_CAMERA_NEAR >= 3 && view.FLIGHT_CAMERA_NEAR < 5);
+  const quantizedDepth = (near, distance) => {
+    const camera = new THREE.PerspectiveCamera(70, 16 / 9, near, 50000);
+    const z = new THREE.Vector3(0, 0, -distance).project(camera).z;
+    return Math.round((z * .5 + .5) * (2 ** 24 - 1));
+  };
+  const precision = near => Math.abs(quantizedDepth(near, 8500) - quantizedDepth(near, 8510));
+  assert.ok(precision(view.FLIGHT_CAMERA_NEAR) >= 5, 'nearby distant hull surfaces occupy different depth values');
+  assert.ok(precision(.1) <= 1, 'the former near plane cannot separate them');
+  const camera = new THREE.PerspectiveCamera(70, 16 / 9, view.FLIGHT_CAMERA_NEAR, 50000);
+  camera.position.set(0, 6, 14); camera.lookAt(0, 2.3, -14); camera.updateMatrixWorld(true);
+  assert.ok(new THREE.Vector3(0, 0, 0).project(camera).z > -1, 'the player center remains in front of the near plane');
+});
+
 test('flight camera keeps a constant relative position when frame time varies', () => {
   assert.equal(typeof view.carryFlightCamera, 'function');
   assert.equal(typeof view.flightCameraBlend, 'function');

@@ -21,6 +21,18 @@ test('key assignments reject reserved and already assigned keys', () => {
   assert.deepEqual(cfg.bindings.yawLeft,['KeyA','ArrowLeft']);
 });
 
+test('turbo moves to F and torpedoes use R without overwriting older custom bindings', () => {
+  assert.deepEqual(settings.normalizeSettings({}).bindings.turbo, ['KeyF']);
+  assert.deepEqual(settings.normalizeSettings({}).bindings.torpedo, ['KeyR']);
+  const prior = settings.normalizeSettings({bindings:{turbo:['KeyR'],pitchUp:['KeyJ']}});
+  assert.deepEqual(prior.bindings.turbo,['KeyF']); assert.deepEqual(prior.bindings.torpedo,['KeyR']);
+  const old = settings.normalizeSettings({bindings:{yawLeft:['KeyR'],pitchUp:['KeyJ']}});
+  assert.deepEqual(old.bindings.yawLeft,['KeyR']);
+  assert.deepEqual(old.bindings.pitchUp,['KeyJ']);
+  assert.deepEqual(old.bindings.turbo,['KeyF']); assert.deepEqual(old.bindings.torpedo,[]);
+  assert.equal(settings.assignKey(old,'turbo','KeyY').ok,true);
+});
+
 test('difficulty provides higher accuracy with higher difficulty', () => {
   assert.ok(settings.difficultySpread('easy') > settings.difficultySpread('normal'));
   assert.ok(settings.difficultySpread('normal') > settings.difficultySpread('hard'));

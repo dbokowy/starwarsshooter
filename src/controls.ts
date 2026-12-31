@@ -11,7 +11,7 @@ export type InputController = {
 
 type CleanupFn = () => void;
 
-export function createInputController(target: HTMLElement, onShoot: () => void): InputController {
+export function createInputController(target: HTMLElement, onShoot: () => void, onTurbo: () => void = () => {}, onTorpedo: () => void = () => {}): InputController {
   const state: InputState = {
     yawLeft: false,
     yawRight: false,
@@ -39,8 +39,11 @@ export function createInputController(target: HTMLElement, onShoot: () => void):
     if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return;
     const action = Object.keys(bindings).find(name => bindings[name].includes(event.code));
     if (!action) return;
+    const wasPressed = pressed.has(event.code);
     if (isDown) pressed.add(event.code); else pressed.delete(event.code);
     if (action === 'shoot') { if (isDown && !event.repeat) onShoot(); return; }
+    if (action === 'turbo') { if (isDown && !event.repeat && !wasPressed) onTurbo(); return; }
+    if (action === 'torpedo') { if (isDown && !event.repeat && !wasPressed) onTorpedo(); return; }
     if (action === 'boost') {
       if (isDown && event.repeat) return;
       if (isDown && !state.boost) {
@@ -79,7 +82,7 @@ export function createInputController(target: HTMLElement, onShoot: () => void):
   let teardownMobile: CleanupFn | null = null;
   if (isTouchDevice()) {
     document.body.classList.add('is-touch');
-    teardownMobile = setupMobileControls(state, () => { if (enabled) onShoot(); });
+    teardownMobile = setupMobileControls(state, () => { if (enabled) onShoot(); }, () => { if (enabled) onTurbo(); }, () => { if (enabled) onTorpedo(); });
   }
 
   const dispose = () => {
@@ -94,12 +97,14 @@ export function createInputController(target: HTMLElement, onShoot: () => void):
   return { state, dispose, setEnabled, setBindings, getBindings: () => bindings };
 }
 
-function setupMobileControls(state: InputState, onShoot: () => void): CleanupFn {
+function setupMobileControls(state: InputState, onShoot: () => void, onTurbo: () => void, onTorpedo: () => void): CleanupFn {
   const mobileRoot = document.getElementById('mobile-ui');
   const pad = document.getElementById('mobile-pad');
   const stick = document.getElementById('mobile-stick');
   const fireBtn = document.getElementById('mobile-fire');
   const boostBtn = document.getElementById('mobile-boost');
+  const turboBtn = document.getElementById('mobile-turbo');
+  const torpedoBtn = document.getElementById('mobile-torpedo');
   const rollLeftBtn = document.getElementById('mobile-roll-left');
   const rollRightBtn = document.getElementById('mobile-roll-right');
   if (!mobileRoot) return () => undefined;
@@ -113,6 +118,17 @@ function setupMobileControls(state: InputState, onShoot: () => void): CleanupFn 
 
   if (fireBtn) {
     cleanups.push(bindFireButton(fireBtn, onShoot));
+  }
+
+  if (turboBtn) {
+    const activate = (event: PointerEvent) => { event.preventDefault(); onTurbo(); };
+    turboBtn.addEventListener('pointerdown', activate);
+    cleanups.push(() => turboBtn.removeEventListener('pointerdown', activate));
+  }
+  if (torpedoBtn) {
+    const activate = (event: PointerEvent) => { event.preventDefault(); onTorpedo(); };
+    torpedoBtn.addEventListener('pointerdown', activate);
+    cleanups.push(() => torpedoBtn.removeEventListener('pointerdown', activate));
   }
 
   if (boostBtn) {

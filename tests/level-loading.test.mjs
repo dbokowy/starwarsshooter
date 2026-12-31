@@ -1,6 +1,17 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareLevelAssets } from '../src/level-loading.js';
+import { prepareLevelAssets, LEVEL_TWO_LOADING_TIPS, LEVEL_TWO_MIN_LOADING_MS, getLevelTwoLoadingTip } from '../src/level-loading.js';
+
+test('level two selects one concise, level-specific hint and leaves time to read it', () => {
+  assert.ok(LEVEL_TWO_LOADING_TIPS.length >= 3);
+  assert.ok(LEVEL_TWO_LOADING_TIPS.every(tip => tip.length <= 95 && !tip.includes('\n')));
+  assert.equal(getLevelTwoLoadingTip(() => 0), LEVEL_TWO_LOADING_TIPS[0]);
+  assert.equal(getLevelTwoLoadingTip(() => .999), LEVEL_TWO_LOADING_TIPS.at(-1));
+  assert.ok(LEVEL_TWO_LOADING_TIPS.some(tip => /Lambda/.test(tip)));
+  assert.ok(LEVEL_TWO_LOADING_TIPS.some(tip => /wrak|złom/i.test(tip)));
+  assert.ok(LEVEL_TWO_LOADING_TIPS.some(tip => /dział|krążownik/i.test(tip)));
+  assert.ok(LEVEL_TWO_MIN_LOADING_MS >= 4000);
+});
 
 test('loading waits for every scene asset and reports completed work', async () => {
   let release; const progress = [];

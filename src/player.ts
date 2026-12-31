@@ -8,6 +8,7 @@ import { createPlayerDamageVisuals } from './player-damage-visuals.js';
 import { createEngineMalfunction } from './player-engine-malfunction.js';
 import { createShieldRecharge } from './combat-feedback.js';
 import { createFighterLaser } from './fighter-laser.js';
+import { TURBO_SPEED } from './powerups.js';
 
 export type PlayerState = {
   root: THREE.Object3D;
@@ -56,6 +57,7 @@ export class PlayerController {
   private accelSource: THREE.Audio | null = null;
   private accelAudio: THREE.Audio | null = null;
   private boostActive = false;
+  private turboEnabled = false;
   private boostPressedLast = false;
   private boostPlayedThisHold = false;
   private normalBoostPlayedThisHold = false;
@@ -223,6 +225,12 @@ export class PlayerController {
     }
   }
 
+  get turboActive(): boolean { return this.turboEnabled; }
+  setTurboActive(enabled: boolean): void {
+    this.turboEnabled = !!enabled && !this.destroyed;
+    if (this.turboEnabled) this.currentSpeed = TURBO_SPEED;
+  }
+
   async loadModel(path: string, rotation: THREE.Euler, scale: number, positionOffset: THREE.Vector3 = new THREE.Vector3(0, 0, 0)): Promise<void> {
     const model = await this.load(path);
     this.model = model;
@@ -236,7 +244,7 @@ export class PlayerController {
     this.damageVisuals.setHealth(this.health / this.config.maxHealth);
     this.engineFlames.attach(); // keep previous relative offsets (parented to root)
     this.addHitFlash();
-    this.addWingTrails();
+    this.createTrailTemplates();
   }
 
   update(delta: number, input: InputState): void {
@@ -253,7 +261,7 @@ export class PlayerController {
     this.idleSway = THREE.MathUtils.lerp(this.idleSway, idle ? 1 : 0, 1 - Math.exp(-2 * delta));
     this.damageVisuals.update(delta);
     const highSpeed = this.currentSpeed >= this.config.baseSpeed * this.config.boostMultiplier * .9;
-    const fullWake = input.overboost && highSpeed;
+    const fullWake = (input.overboost || this.turboEnabled) && highSpeed;
     const cruiseWake = input.boost && !input.overboost && highSpeed;
     this.boostWingTrails.update(delta, this.trailsVisible && (fullWake || cruiseWake), fullWake ? 1 : .5);
   }
@@ -294,7 +302,6 @@ export class PlayerController {
       this.engineMalfunction.state.engineIndex,
       this.engineMalfunction.state.intensity
     );
-    this.updateWingTrails();
   }
 
   updateModelSway(time: number, delta = 1 / 60): void {
@@ -357,6 +364,7 @@ export class PlayerController {
   }
 
   destroy(): void {
+    this.turboEnabled = false;
     if (this.destroyed) return;
     this.destroyed = true;
     this.shieldRecharge.reset();
@@ -369,6 +377,7 @@ export class PlayerController {
   }
 
   reset(): void {
+    this.turboEnabled = false;
     this.destroyed = false;
     this.shieldRecharge.reset();
     this.engineMalfunction.reset();
@@ -520,7 +529,7 @@ export class PlayerController {
     return this.hitFlashTexture;
   }
 
-  private addWingTrails(): void {
+  private createTrailTemplates(): void {
     if (!this.trailsEnabled) return;
     const trailGeometry = new THREE.CylinderGeometry(0.0087, 0.0043, 4.2, 8, 1, true); // slim trails as before
     const trailMaterial = new THREE.MeshBasicMaterial({
@@ -544,25 +553,13 @@ export class PlayerController {
       trail.rotation.x = -Math.PI / 2; // flip 180 deg so tip faces forward, base at thruster
       trail.position.copy(offset);
       trail.renderOrder = 12;
-      this.root.add(trail);
+      // Templates are reused by distant ships, but are never attached to the player.
       this.wingTrails.push(trail);
     });
   }
 
   private setTrailVisibility(visible: boolean): void {
     this.trailsVisible = visible;
-    this.wingTrails.forEach(trail => {
-      trail.visible = visible;
-      const mat = trail.material as THREE.MeshBasicMaterial;
-      if (!visible) mat.opacity = 0;
-    });
-  }
-
-  private updateWingTrails(): void {
-    if (!this.trailsEnabled) return;
-    if (!this.trailsVisible) return;
-    if (!this.wingTrails.length) return;
-    this.updateTrailMeshes(this.wingTrails, this.currentSpeed, performance.now() * 0.001);
   }
 
   // Escorts reuse the player's own flame implementation and trail geometry.
@@ -672,7 +669,7 @@ export class PlayerController {
   }
 
   private updateSpeed(delta: number, input: InputState): void {
-    const targetSpeed = input.overboost ? 180 : input.boost ? 120 : this.config.baseSpeed;
+    const targetSpeed = this.turboEnabled ? TURBO_SPEED : input.overboost ? 180 : input.boost ? 120 : this.config.baseSpeed;
     const isDecel = targetSpeed < this.currentSpeed;
     const accelRate = isDecel ? 1.8 : 0.9; // quicker slowdown, moderate accel up
     const baseSmoothing = 1 - Math.exp(-accelRate * delta);

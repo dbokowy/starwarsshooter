@@ -1,4 +1,7 @@
-﻿/** Snap the camera and movement history to the player after a level teleport. */
+// Improve distant depth precision without clipping the chase view.
+export const FLIGHT_CAMERA_NEAR = 3;
+
+/** Snap the camera and movement history to the player after a level teleport. */
 export function resetFlightView(camera, player, smoothedLook, previousPosition, cameraOffset, lookOffset) {
   camera.position.copy(cameraOffset).applyQuaternion(player.quaternion).add(player.position);
   smoothedLook.copy(lookOffset).applyQuaternion(player.quaternion).add(player.position);
