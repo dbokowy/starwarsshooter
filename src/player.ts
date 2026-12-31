@@ -11,7 +11,7 @@ import { createFighterLaser } from './fighter-laser.js';
 import { TURBO_SPEED } from './powerups.js';
 import { createTurboSound } from './turbo-sound.js';
 
-const TURBO_WAKE_STYLE = { maxLength: 22, widthScale: .5 };
+const TURBO_WAKE_STYLE = { maxLength: 16 };
 
 export type PlayerState = {
   root: THREE.Object3D;
@@ -576,7 +576,7 @@ export class PlayerController {
   createAlliedEffects(parent: THREE.Object3D): { update: (speed: number, time: number, delta?: number, fault?: {engineIndex: number; intensity: number}) => void; reset: () => void } {
     const flames = new EngineFlames(parent, this.config.flameOffsets);
     flames.attach();
-    const wingtips = (this.config.muzzleOffsets ?? this.config.flameOffsets).map(offset => offset.clone());
+    const wingtips = (this.config.wingtipOffsets ?? this.config.muzzleOffsets ?? this.config.flameOffsets).map(offset => offset.clone());
     const boostWakes = createPlayerBoostTrails({ scene: this.scene, root: parent, wingtips });
     boostWakes.group.name = 'allied-boost-wing-trails';
     const trails = this.wingTrails.map(original => {

@@ -38,12 +38,12 @@ export const PLAYER_CONFIG: PlayerConfig = {
     new THREE.Vector3(-5.6, 0.9, -3.2),  // upper left wingtip
     new THREE.Vector3(-5.6, -0.9, -3.2)  // lower left wingtip
   ],
-  // Front ends of the four cannons on the transformed X-wing model.
+  // Rear ends of the four cannons on the transformed X-wing model.
   wingtipOffsets: [
-    new THREE.Vector3(6.89, 2.19, -2.73),
-    new THREE.Vector3(6.91, -0.89, -2.62),
-    new THREE.Vector3(-4.69, 2.41, -3.06),
-    new THREE.Vector3(-4.90, -0.84, -2.92)
+    new THREE.Vector3(6.74, 2.47, 3.72),
+    new THREE.Vector3(6.79, -0.52, 3.82),
+    new THREE.Vector3(-4.83, 2.77, 3.39),
+    new THREE.Vector3(-5.04, -0.46, 3.52)
   ],
   flameOffsets: [
     new THREE.Vector3(-0.58, 2.1, 4.8),
