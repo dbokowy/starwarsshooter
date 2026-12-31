@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-export const TURBO_DURATION = 3;
-export const TURBO_SPEED = 450;
+export const TURBO_DURATION = 5;
+export const TURBO_SPEED = 675;
 export function powerupsAvailable(level, wave) {
   return (level === 1 && wave >= 3) || (level === 2 && wave >= 1);
 }
