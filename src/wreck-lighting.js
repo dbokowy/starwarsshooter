@@ -17,18 +17,18 @@ function noise(step, seed) {
   return value - Math.floor(value);
 }
 
-function intensity(time, index, tube) {
-  const rate = (tube ? 3.8 : 1.6) + (index % 4) * .31;
-  const flicker = noise(Math.floor(time * rate + index * .83), index + (tube ? 70 : 10));
+function intensity(time, index) {
+  const rate = 1.6 + (index % 4) * .31;
+  const flicker = noise(Math.floor(time * rate + index * .83), index + 10);
   const power = noise(Math.floor(time * .35 + index * .61), index + 113);
-  const hum = .5 + .5 * Math.sin(time * (tube ? 13 + index : 6 + index * .7) + index * 2.1);
-  return power > (tube ? .38 : .3) ? .12 + .73 * flicker * (.65 + .35 * hum) : .015 + .045 * hum;
+  const hum = .5 + .5 * Math.sin(time * (6 + index * .7) + index * 2.1);
+  return power > .3 ? .12 + .73 * flicker * (.65 + .35 * hum) : .015 + .045 * hum;
 }
 
 /** Use named fault anchors from the original asset without changing its meshes or materials. */
 export function createWreckLighting(model) {
   model.updateWorldMatrix(true, true);
-  const anchors = { windows: [], tubes: [] };
+  const anchors = { windows: [] };
   const add = (name, destination, offsets, width, height) => {
     const node = model.getObjectByName(name); if (!node) return;
     const position = model.worldToLocal(node.getWorldPosition(new THREE.Vector3()));
@@ -40,8 +40,6 @@ export function createWreckLighting(model) {
   add('Fault_Bridge_B', anchors.windows, bridgeOffsets, 6, 3.5);
   add('Fault_Side_A', anchors.windows, sideOffsets, 5, 2.8);
   add('Fault_Side_B', anchors.windows, sideOffsets, 5, 2.8);
-  add('Fault_Bay_A', anchors.tubes, [[-7,1,1.5],[7,1,1.5]], 32, 7);
-  add('Fault_Bay_B', anchors.tubes, [[-7,1,1.5],[7,1,1.5]], 32, 7);
 
   const matrix = new THREE.Matrix4(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3(), color = new THREE.Color();
   function make(name, items, tint) {
@@ -59,13 +57,10 @@ export function createWreckLighting(model) {
     model.add(mesh); return mesh;
   }
   const windows = make('wreck-window-lights', anchors.windows, 0xffe6bc);
-  const tubes = make('wreck-hangar-tubes', anchors.tubes, 0xc4ecff);
   function update(time) {
-    for (const [mesh, tube] of [[windows, false], [tubes, true]]) {
-      if (!mesh) continue;
-      for (let i=0; i<mesh.count; i++) mesh.setColorAt(i, color.setScalar(intensity(Math.max(0, time), i, tube)));
-      mesh.instanceColor.needsUpdate = true;
-    }
+    if (!windows) return;
+    for (let i=0; i<windows.count; i++) windows.setColorAt(i, color.setScalar(intensity(Math.max(0, time), i)));
+    windows.instanceColor.needsUpdate = true;
   }
-  return { windows, tubes, update, setVisible(visible) { if (windows) windows.visible = visible; if (tubes) tubes.visible = visible; } };
+  return { windows, update, setVisible(visible) { if (windows) windows.visible = visible; } };
 }

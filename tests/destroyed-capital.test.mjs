@@ -57,7 +57,7 @@ test('additional damage locations and mobile particles stay bounded and shared',
   assert.equal(wreck.group.children.filter(child => child.name === 'electrical-arcs').length, 1);
 });
 
-test('wreck has independent flickering windows and hangar tubes anchored to original fault nodes', async () => {
+test('wreck keeps independent flickering windows without hangar tube lights', async () => {
   const { createDestroyedCapitalWreck } = await import('../src/destroyed-capital.js');
   const source = fakeModel();
   for (const [i, name] of ['Fault_Bridge_A', 'Fault_Bridge_B', 'Fault_Side_A', 'Fault_Side_B', 'Fault_Bay_A', 'Fault_Bay_B'].entries()) {
@@ -66,25 +66,23 @@ test('wreck has independent flickering windows and hangar tubes anchored to orig
   const wreck = createDestroyedCapitalWreck({ source });
   const windows = wreck.group.getObjectByName('wreck-window-lights');
   const tubes = wreck.group.getObjectByName('wreck-hangar-tubes');
-  assert.ok(windows?.isInstancedMesh && tubes?.isInstancedMesh, 'two bounded shared draws');
-  assert.ok(windows.count >= 4 && windows.count <= 12 && tubes.count >= 2 && tubes.count <= 6);
-  assert.ok(windows.material.depthTest && tubes.material.depthTest, 'hull can occlude the lights');
+  assert.ok(windows?.isInstancedMesh, 'windows use one bounded shared draw');
+  assert.equal(tubes, undefined, 'no fluorescent fixtures remain in the hangar');
+  assert.ok(windows.count >= 4 && windows.count <= 12);
+  assert.ok(windows.material.depthTest, 'hull can occlude the windows');
   assert.equal(wreck.collider.triangleCount, 12, 'decorative lights do not add collision');
   assert.equal(source.getObjectByName('wreck-window-lights'), undefined, 'the source asset is untouched');
   const samples = [];
   for (let t=0; t<8; t+=.1) {
     wreck.update(t, wreck.group.position);
     const a=new THREE.Color(), b=new THREE.Color(); windows.getColorAt(0,a); windows.getColorAt(1,b);
-    const c=new THREE.Color(), d=new THREE.Color(); tubes.getColorAt(0,c); tubes.getColorAt(1,d);
-    samples.push([a.r,b.r,c.r,d.r]);
+    samples.push([a.r,b.r]);
   }
   assert.ok(new Set(samples.map(row => row[0].toFixed(2))).size > 3, 'window brightness flickers');
   assert.ok(samples.some(row => Math.abs(row[0]-row[1]) > .1), 'windows do not flash in lockstep');
-  assert.ok(new Set(samples.map(row => row[2].toFixed(2))).size > 3, 'hangar tubes flicker');
-  assert.ok(samples.some(row => Math.abs(row[2]-row[3]) > .1), 'hangar tubes flicker independently');
   wreck.update(9, wreck.group.position.clone().add(new THREE.Vector3(10000,0,0)));
-  assert.equal(windows.visible, false); assert.equal(tubes.visible, false);
-  wreck.update(10, wreck.group.position); assert.equal(windows.visible, true); assert.equal(tubes.visible, true);
+  assert.equal(windows.visible, false);
+  wreck.update(10, wreck.group.position); assert.equal(windows.visible, true);
 });
 
 test('wreck keeps the original geometry and leaves its source unchanged', async () => {
