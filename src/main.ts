@@ -13,7 +13,7 @@ import { createSpaceDust, createStarfield, createSun, loadEnvironment, loadStarD
 import { setEnvironmentLightingLevel } from './environment-lighting.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { nextEncounter, levelTwoWave, debugWave, FIRST_WAVE_DELAY_MS, ALLY_REINFORCEMENT_LEAD_MS, reinforcementDelay, presentationTypes, presentationBlend, enemyPresentationCaption, createLives, resultRetryLevel, cruiserWaveUnlocked, deathStarWaveUnlocked } from './level-flow.js';
-import { carryFlightCamera, FLIGHT_CAMERA_NEAR, flightCameraBlend, moveFlightTowardBackdrop, resetFlightView } from './level-view.js';
+import { carryFlightCamera, FLIGHT_CAMERA_NEAR, flightCameraBlend, mobileFlightFov, moveFlightTowardBackdrop, resetFlightView } from './level-view.js';
 import { createLevelIntro, firstLevelStartQuaternion } from './level-intro.js';
 import { getLevelTwoLoadingTip, LEVEL_TWO_MIN_LOADING_MS, prepareLevelAssets } from './level-loading.js';
 import { isEnemyPresentation, renderWithoutFrozenCombat } from './presentation-visibility.js';
@@ -542,6 +542,8 @@ function setupSettings(): void {
     onChange: (next: typeof gameSettings) => {
       const wasMuted = gameSettings.musicMuted;
       applyGameSettings(next);
+      // The game is paused behind the panel; redraw only when a setting changes.
+      if (settingsOpen && loopStarted) renderScene();
       if (wasMuted && !gameSettings.musicMuted && userInteracted) playBackgroundMusic();
     },
     onOpen: () => { settingsOpen = true; settingsPauseStarted = performance.now(); settingsPauseCountsClock = loopStarted; waveScheduler.pause(); inputController.setEnabled(false); },
@@ -733,7 +735,7 @@ function update() {
   const elapsed = Math.max(0, clock.getElapsedTime() - totalSettingsPause / 1000);
   const now = performance.now();
   updateEnemyCaption(now);
-  if (settingsOpen) { renderScene(); return; }
+  if (settingsOpen) return;
   if (levelLoading) return;
   const introWasActive = !!levelIntro;
   updateLevelIntro(delta);
@@ -927,9 +929,9 @@ function updateCamera(delta: number) {
   camera.lookAt(smoothedLook);
 
   // Dynamic FOV tied to throttle
-  const baseFov = 70;
+  const baseFov = mobileFlightFov(70, camera.aspect, IS_MOBILE);
   const waveZoom = followingWaveArrival && now < arrivalFocusUntil;
-  const targetFov = waveZoom ? WAVE_ARRIVAL_FOV : THREE.MathUtils.lerp(baseFov, baseFov + 10, throttle);
+  const targetFov = waveZoom ? mobileFlightFov(WAVE_ARRIVAL_FOV, camera.aspect, IS_MOBILE) : THREE.MathUtils.lerp(baseFov, baseFov + 10, throttle);
   camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, focusing || arrivalControlLocked ? followBlend : flightCameraBlend(.1, delta));
   if (arrivalControlLocked && !focusing && !arrivalFocusQueued && flightCameraSettled(camera, desiredPosition, smoothedLook, flightLookTarget, targetFov)) {
     camera.position.copy(desiredPosition); smoothedLook.copy(flightLookTarget); camera.lookAt(smoothedLook);

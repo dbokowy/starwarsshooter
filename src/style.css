@@ -1188,3 +1188,84 @@ body.is-touch .enemy-icons { top: 76px; }
 .turbo-hud kbd { color: #b6c1c6; border-color: #56636c; }
 .turbo-hud.ready kbd, .turbo-hud.active kbd { color: #ffe8ad; border-color: #806c42; }
 .turbo-meter { max-width: 70px; }
+
+/* Compact touch layout keeps controls, status and safe areas separate. */
+body.is-touch {
+  --touch-button-size: clamp(48px, min(15vw, 14vh), 60px);
+  --touch-pad-size: clamp(92px, min(30vw, 34vh), 130px);
+  -webkit-tap-highlight-color: transparent;
+}
+body.is-touch #mobile-ui {
+  padding: 0 max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  gap: 6px;
+}
+body.is-touch .mobile-pad {
+  width: var(--touch-pad-size); height: var(--touch-pad-size);
+  backdrop-filter: none;
+}
+body.is-touch .mobile-stick { width: 36%; height: 36%; }
+body.is-touch .mobile-actions { gap: 6px; }
+body.is-touch .inline-buttons { gap: 6px; }
+body.is-touch #mobile-ui .icon-btn {
+  width: var(--touch-button-size); height: var(--touch-button-size); min-width: var(--touch-button-size);
+  filter: none; backdrop-filter: none; touch-action: none;
+  transition: background-color .1s, border-color .1s, box-shadow .1s, transform .1s;
+}
+body.is-touch #mobile-ui .icon-btn::before { inset: 25%; filter: none; }
+body.is-touch #mobile-ui .mobile-btn.is-pressed {
+  background: rgba(15, 188, 235, .62); border-color: #b7f4ff;
+  box-shadow: 0 0 12px rgba(11, 216, 255, .7), inset 0 0 12px rgba(11, 216, 255, .3);
+  transform: scale(.94);
+}
+body.is-touch #mobile-ui .mobile-btn.is-pressed::before { background: #e7fbff; }
+body.is-touch .mobile-pad.is-pressed { border-color: #a4efff; background: radial-gradient(circle, rgba(20,155,205,.38), rgba(12,18,32,.92)); }
+body.is-touch .mobile-pad.is-pressed .mobile-stick { background: #c5f8ff; }
+body.is-touch .mobile-turbo, body.is-touch .mobile-torpedo {
+  min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 10px; letter-spacing: .06em; touch-action: none; transition: background-color .1s, box-shadow .1s;
+}
+body.is-touch .mobile-turbo[hidden], body.is-touch .mobile-torpedo[hidden] { display: none; }
+body.is-touch .mobile-turbo.is-pressed:not(:disabled) { background: #9c691d; box-shadow: 0 0 12px #ffc96588; }
+body.is-touch .mobile-torpedo.is-pressed:not(:disabled) { background: #126082; box-shadow: 0 0 12px #5ecbff88; }
+.mobile-special-icon { width: 18px; height: 18px; fill: currentColor; flex: none; }
+#mobile-torpedo .mobile-special-icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+body.is-touch #hud {
+  top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
+  width: min(250px, calc(100vw - 200px)); transform: none; gap: 5px;
+}
+body.is-touch .torpedo-hud { flex-wrap: wrap; gap: 3px 6px; font-size: 9px; letter-spacing: .03em; }
+body.is-touch .torpedo-hud kbd { display: none; }
+body.is-touch .enemy-icons {
+  top: calc(max(8px, env(safe-area-inset-top)) + 95px); left: max(8px, env(safe-area-inset-left));
+  max-width: min(48vw, 320px);
+}
+body.is-touch .enemy-icons-list { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+body.is-touch .enemy-icon { width: 32px; height: 23px; filter: none; }
+body.is-touch .ally-icons { top: calc(max(8px, env(safe-area-inset-top)) + 48px); right: max(8px, env(safe-area-inset-right)); backdrop-filter: none; }
+body.is-touch .ally-icons-list { flex-direction: row; gap: 6px; }
+body.is-touch .ally-slot .ally-icon { width: 32px; height: 32px; }
+body.is-touch .ally-health { width: 30px; }
+body.is-touch .player-lives {
+  left: 50%; top: auto; bottom: max(8px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  padding: 5px 6px; backdrop-filter: none;
+}
+body.is-touch .player-lives .life-icon { width: 22px; height: 22px; filter: none; }
+body.is-touch .player-lives-label { font-size: 8px; }
+body.is-touch #fullscreen-button-wrapper { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); gap: 6px; }
+body.is-touch .fullscreen-btn { width: 44px; height: 44px; }
+body.is-touch #controls-modal .controls-card { min-width: 0; max-height: calc(100dvh - 24px); overflow-y: auto; }
+body.is-touch #fullscreen-button-wrapper button:active,
+body.is-touch .settings-card button:active,
+body.is-touch #controls-close:active,
+body.is-touch #result-modal button:active {
+  background: rgba(15, 188, 235, .35); border-color: #b7f4ff; color: #effcff;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.is-touch #mobile-ui .icon-btn, body.is-touch .mobile-turbo, body.is-touch .mobile-torpedo { transition: none; }
+}
+/* Curved arrows distinguish rolls from lateral steering on the touch pad. */
+body.is-touch #mobile-ui .icon-roll-left,
+body.is-touch #mobile-ui .icon-roll-right {
+  --icon-url: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath d='M8 25a16 16 0 0 1 28-10M36 8v8h-8M40 23a16 16 0 0 1-28 10' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+body.is-touch #mobile-ui .icon-roll-left::before { transform: scaleX(-1); }

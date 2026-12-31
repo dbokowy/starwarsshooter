@@ -79,25 +79,30 @@ export function createInputController(target: HTMLElement, onShoot: () => void, 
   cleanups.push(() => target.removeEventListener('pointerdown', handlePointer));
   target.addEventListener('pointerdown', handlePointer);
 
-  let teardownMobile: CleanupFn | null = null;
+  let mobile: MobileControls | null = null;
   if (isTouchDevice()) {
     document.body.classList.add('is-touch');
-    teardownMobile = setupMobileControls(state, () => { if (enabled) onShoot(); }, () => { if (enabled) onTurbo(); }, () => { if (enabled) onTorpedo(); });
+    mobile = setupMobileControls(state, () => enabled, onShoot, onTurbo, onTorpedo);
   }
+  const releaseInputs = () => { mobile?.reset(); pressed.clear(); resetState(state); lastShiftPressAt = -Infinity; };
+  window.addEventListener('blur', releaseInputs);
+  cleanups.push(() => window.removeEventListener('blur', releaseInputs));
 
   const dispose = () => {
     cleanups.forEach(fn => fn());
-    teardownMobile?.();
+    mobile?.dispose();
     document.body.classList.remove('is-touch');
     resetState(state);
   };
 
-  const setEnabled = (value: boolean) => { enabled = value; pressed.clear(); resetState(state); lastShiftPressAt = -Infinity; };
-  const setBindings = (next: Record<string, string[]>) => { bindings = next; pressed.clear(); resetState(state); lastShiftPressAt = -Infinity; };
+  const setEnabled = (value: boolean) => { enabled = value; releaseInputs(); };
+  const setBindings = (next: Record<string, string[]>) => { bindings = next; releaseInputs(); };
   return { state, dispose, setEnabled, setBindings, getBindings: () => bindings };
 }
 
-function setupMobileControls(state: InputState, onShoot: () => void, onTurbo: () => void, onTorpedo: () => void): CleanupFn {
+type MobileControls = { reset: () => void; dispose: () => void };
+
+function setupMobileControls(state: InputState, isEnabled: () => boolean, onShoot: () => void, onTurbo: () => void, onTorpedo: () => void): MobileControls {
   const mobileRoot = document.getElementById('mobile-ui');
   const pad = document.getElementById('mobile-pad');
   const stick = document.getElementById('mobile-stick');
@@ -107,250 +112,135 @@ function setupMobileControls(state: InputState, onShoot: () => void, onTurbo: ()
   const torpedoBtn = document.getElementById('mobile-torpedo');
   const rollLeftBtn = document.getElementById('mobile-roll-left');
   const rollRightBtn = document.getElementById('mobile-roll-right');
-  if (!mobileRoot) return () => undefined;
+  if (!mobileRoot) return { reset: () => {}, dispose: () => {} };
 
   mobileRoot.classList.add('visible');
-  const cleanups: CleanupFn[] = [];
-
-  if (pad && stick) {
-    cleanups.push(bindVirtualStick(pad, stick, state));
-  }
-
+  const controls: MobileControls[] = [];
+  if (pad && stick) controls.push(bindVirtualStick(pad, stick, state, isEnabled));
   if (fireBtn) {
-    cleanups.push(bindFireButton(fireBtn, onShoot));
+    let fireInterval: number | null = null;
+    controls.push(bindMobilePointer(fireBtn, isEnabled, () => {
+      onShoot(); fireInterval = window.setInterval(onShoot, 200);
+    }, () => {
+      if (fireInterval !== null) window.clearInterval(fireInterval);
+      fireInterval = null;
+    }));
   }
-
-  if (turboBtn) {
-    const activate = (event: PointerEvent) => { event.preventDefault(); onTurbo(); };
-    turboBtn.addEventListener('pointerdown', activate);
-    cleanups.push(() => turboBtn.removeEventListener('pointerdown', activate));
-  }
-  if (torpedoBtn) {
-    const activate = (event: PointerEvent) => { event.preventDefault(); onTorpedo(); };
-    torpedoBtn.addEventListener('pointerdown', activate);
-    cleanups.push(() => torpedoBtn.removeEventListener('pointerdown', activate));
-  }
-
+  if (turboBtn) controls.push(bindMobilePointer(turboBtn, isEnabled, onTurbo));
+  if (torpedoBtn) controls.push(bindMobilePointer(torpedoBtn, isEnabled, onTorpedo));
   if (boostBtn) {
-    cleanups.push(
-      bindHoldButtonWithDoubleTap(
-        boostBtn,
-        active => {
-          state.boost = active;
-          if (!active) state.overboost = false;
-        },
-        () => {
-          state.overboost = true;
-        }
-      )
-    );
+    let lastTapAt = -Infinity;
+    const boost = bindMobilePointer(boostBtn, isEnabled, () => {
+      const now = performance.now();
+      if (now - lastTapAt <= 320) state.overboost = true;
+      lastTapAt = now; state.boost = true;
+    }, () => { state.boost = false; state.overboost = false; });
+    controls.push({ reset: () => { boost.reset(); lastTapAt = -Infinity; }, dispose: boost.dispose });
   }
-
-  if (rollLeftBtn) {
-    cleanups.push(bindTapButton(rollLeftBtn, () => {
-      state.rollLeft = true;
-      setTimeout(() => (state.rollLeft = false), 50);
-    }));
-  }
-
-  if (rollRightBtn) {
-    cleanups.push(bindTapButton(rollRightBtn, () => {
-      state.rollRight = true;
-      setTimeout(() => (state.rollRight = false), 50);
-    }));
-  }
-
-  cleanups.push(() => {
-    mobileRoot.classList.remove('visible');
-    resetState(state);
-  });
-
-  return () => cleanups.forEach(fn => fn());
+  if (rollLeftBtn) controls.push(bindMobileRoll(rollLeftBtn, isEnabled, state, 'rollLeft'));
+  if (rollRightBtn) controls.push(bindMobileRoll(rollRightBtn, isEnabled, state, 'rollRight'));
+  return {
+    reset: () => { controls.forEach(control => control.reset()); resetState(state); },
+    dispose: () => { controls.forEach(control => control.dispose()); mobileRoot.classList.remove('visible'); resetState(state); }
+  };
 }
 
-function bindVirtualStick(pad: HTMLElement, stick: HTMLElement, state: InputState): CleanupFn {
-  let activePointer: number | null = null;
+function bindMobileRoll(button: HTMLElement, isEnabled: () => boolean, state: InputState, key: 'rollLeft' | 'rollRight'): MobileControls {
+  let pressedAt = 0, releaseTimer: ReturnType<typeof setTimeout> | null = null;
+  const clear = () => { if (releaseTimer !== null) clearTimeout(releaseTimer); releaseTimer = null; state[key] = false; };
+  const control = bindMobilePointer(button, isEnabled, () => {
+    clear(); pressedAt = performance.now(); state[key] = true;
+  }, () => {
+    // Keep a quick tap visible across a slow frame; holding never repeats a roll.
+    const remaining = Math.max(0, 120 - (performance.now() - pressedAt));
+    if (remaining) releaseTimer = setTimeout(clear, remaining); else clear();
+  });
+  return { reset: () => { control.reset(); clear(); }, dispose: () => { control.dispose(); clear(); } };
+}
 
+// One pointer owns each control. Capture keeps a held button active even if the
+// finger drifts outside it; cancellation, lost capture and pause always release it.
+function bindMobilePointer(button: HTMLElement, isEnabled: () => boolean, onDown: () => void, onUp: () => void = () => {}): MobileControls {
+  let pointer: number | null = null;
   const reset = () => {
-    state.yawLeft = false;
-    state.yawRight = false;
-    state.strafeLeft = false;
-    state.strafeRight = false;
-    state.pitchUp = false;
-    state.pitchDown = false;
-    stick.style.transform = 'translate(-50%, -50%)';
+    const held = pointer; pointer = null;
+    button.classList?.remove('is-pressed');
+    if (held === null) return;
+    if (button.hasPointerCapture?.(held)) button.releasePointerCapture(held);
+    onUp();
   };
+  const down = (event: PointerEvent) => {
+    if (!isEnabled() || (button as HTMLButtonElement).disabled || pointer !== null) return;
+    event.preventDefault(); pointer = event.pointerId ?? 1;
+    button.setPointerCapture?.(pointer); button.classList?.add('is-pressed'); onDown();
+  };
+  const up = (event: PointerEvent) => {
+    if ((event.pointerId ?? 1) !== pointer) return;
+    event.preventDefault(); reset();
+  };
+  const leave = (event: PointerEvent) => {
+    if ((event.pointerId ?? 1) === pointer && !button.hasPointerCapture?.(pointer!)) up(event);
+  };
+  button.addEventListener('pointerdown', down);
+  button.addEventListener('pointerup', up);
+  button.addEventListener('pointercancel', up);
+  button.addEventListener('lostpointercapture', up);
+  button.addEventListener('pointerleave', leave);
+  // A one-shot control can become disabled before the finger lifts. In that
+  // case some browsers retarget pointerup away from the original button.
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+  return { reset, dispose: () => {
+    reset(); button.removeEventListener('pointerdown', down); button.removeEventListener('pointerup', up);
+    button.removeEventListener('pointercancel', up); button.removeEventListener('lostpointercapture', up);
+    button.removeEventListener('pointerleave', leave);
+    window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+  } };
+}
 
+function bindVirtualStick(pad: HTMLElement, stick: HTMLElement, state: InputState, isEnabled: () => boolean): MobileControls {
+  let activePointer: number | null = null;
+  const reset = () => {
+    const held = activePointer; activePointer = null;
+    if (held !== null && pad.hasPointerCapture?.(held)) pad.releasePointerCapture(held);
+    pad.classList?.remove('is-pressed');
+    state.yawLeft = false; state.yawRight = false; state.strafeLeft = false; state.strafeRight = false;
+    state.pitchUp = false; state.pitchDown = false; stick.style.transform = 'translate(-50%, -50%)';
+  };
   const updateFromEvent = (event: PointerEvent) => {
     const rect = pad.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * 2 - 1; // -1..1
+    const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     const y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-
-    const deadZone = 0.15;
-    state.yawLeft = x < -deadZone;
-    state.yawRight = x > deadZone;
-    state.strafeLeft = false;
-    state.strafeRight = false;
-    state.pitchUp = y < -deadZone;
-    state.pitchDown = y > deadZone;
-
-    const travel = rect.width * 0.22; // thumb throw distance
-    const clampedX = clamp(x, -1, 1) * travel;
-    const clampedY = clamp(y, -1, 1) * travel;
-    stick.style.transform = `translate(calc(-50% + ${clampedX}px), calc(-50% + ${clampedY}px))`;
+    const deadZone = .15;
+    state.yawLeft = x < -deadZone; state.yawRight = x > deadZone;
+    state.strafeLeft = false; state.strafeRight = false;
+    state.pitchUp = y < -deadZone; state.pitchDown = y > deadZone;
+    const travel = rect.width * .22;
+    stick.style.transform = `translate(calc(-50% + ${clamp(x, -1, 1) * travel}px), calc(-50% + ${clamp(y, -1, 1) * travel}px))`;
   };
-
-  const onDown = (event: PointerEvent) => {
-    if (activePointer !== null) return;
-    activePointer = event.pointerId;
-    pad.setPointerCapture(activePointer);
-    event.preventDefault();
-    updateFromEvent(event);
+  const down = (event: PointerEvent) => {
+    if (!isEnabled() || activePointer !== null) return;
+    activePointer = event.pointerId ?? 1; pad.setPointerCapture?.(activePointer);
+    pad.classList?.add('is-pressed'); event.preventDefault(); updateFromEvent(event);
   };
-
-  const onMove = (event: PointerEvent) => {
-    if (event.pointerId !== activePointer) return;
-    event.preventDefault();
-    updateFromEvent(event);
+  const move = (event: PointerEvent) => {
+    if ((event.pointerId ?? 1) !== activePointer) return;
+    event.preventDefault(); updateFromEvent(event);
   };
-
-  const onUp = (event: PointerEvent) => {
-    if (event.pointerId !== activePointer) return;
-    event.preventDefault();
-    pad.releasePointerCapture(activePointer);
-    activePointer = null;
-    reset();
+  const up = (event: PointerEvent) => {
+    if ((event.pointerId ?? 1) !== activePointer) return;
+    event.preventDefault(); reset();
   };
-
+  const leave = (event: PointerEvent) => {
+    if ((event.pointerId ?? 1) === activePointer && !pad.hasPointerCapture?.(activePointer!)) up(event);
+  };
   pad.style.touchAction = 'none';
-  pad.addEventListener('pointerdown', onDown);
-  pad.addEventListener('pointermove', onMove);
-  pad.addEventListener('pointerup', onUp);
-  pad.addEventListener('pointercancel', onUp);
-  pad.addEventListener('pointerleave', onUp);
-
-  return () => {
-    pad.removeEventListener('pointerdown', onDown);
-    pad.removeEventListener('pointermove', onMove);
-    pad.removeEventListener('pointerup', onUp);
-    pad.removeEventListener('pointercancel', onUp);
-    pad.removeEventListener('pointerleave', onUp);
-    reset();
-  };
-}
-
-function bindHoldButton(button: HTMLElement, onChange: (active: boolean) => void): CleanupFn {
-  const activate = (event: PointerEvent) => {
-    event.preventDefault();
-    button.setPointerCapture?.(event.pointerId);
-    onChange(true);
-  };
-
-  const deactivate = (event: PointerEvent) => {
-    event.preventDefault();
-    button.releasePointerCapture?.(event.pointerId);
-    onChange(false);
-  };
-
-  button.addEventListener('pointerdown', activate);
-  button.addEventListener('pointerup', deactivate);
-  button.addEventListener('pointerleave', deactivate);
-  button.addEventListener('pointercancel', deactivate);
-
-  return () => {
-    button.removeEventListener('pointerdown', activate);
-    button.removeEventListener('pointerup', deactivate);
-    button.removeEventListener('pointerleave', deactivate);
-    button.removeEventListener('pointercancel', deactivate);
-    onChange(false);
-  };
-}
-
-function bindHoldButtonWithDoubleTap(button: HTMLElement, onChange: (active: boolean) => void, onDoubleTap: () => void): CleanupFn {
-  let lastTapAt = -Infinity;
-  const doubleTapMs = 320;
-
-  const activate = (event: PointerEvent) => {
-    event.preventDefault();
-    button.setPointerCapture?.(event.pointerId);
-    const now = performance.now();
-    if (now - lastTapAt <= doubleTapMs) {
-      onDoubleTap();
-    }
-    lastTapAt = now;
-    onChange(true);
-  };
-
-  const deactivate = (event: PointerEvent) => {
-    event.preventDefault();
-    button.releasePointerCapture?.(event.pointerId);
-    onChange(false);
-  };
-
-  button.addEventListener('pointerdown', activate);
-  button.addEventListener('pointerup', deactivate);
-  button.addEventListener('pointerleave', deactivate);
-  button.addEventListener('pointercancel', deactivate);
-
-  return () => {
-    button.removeEventListener('pointerdown', activate);
-    button.removeEventListener('pointerup', deactivate);
-    button.removeEventListener('pointerleave', deactivate);
-    button.removeEventListener('pointercancel', deactivate);
-    onChange(false);
-  };
-}
-
-function bindTapButton(button: HTMLElement, onTap: () => void): CleanupFn {
-  const handler = (event: PointerEvent) => {
-    event.preventDefault();
-    onTap();
-  };
-  button.addEventListener('pointerdown', handler);
-  button.addEventListener('pointerup', handler);
-  button.addEventListener('pointercancel', handler);
-
-  return () => {
-    button.removeEventListener('pointerdown', handler);
-    button.removeEventListener('pointerup', handler);
-    button.removeEventListener('pointercancel', handler);
-  };
-}
-
-function bindFireButton(button: HTMLElement, onShoot: () => void): CleanupFn {
-  let fireInterval: number | null = null;
-
-  const stop = (event?: PointerEvent) => {
-    event?.preventDefault();
-    if (event) {
-      button.releasePointerCapture?.(event.pointerId);
-    }
-    if (fireInterval !== null) {
-      window.clearInterval(fireInterval);
-      fireInterval = null;
-    }
-  };
-
-  const start = (event: PointerEvent) => {
-    event.preventDefault();
-    button.setPointerCapture?.(event.pointerId);
-    stop();
-    onShoot();
-    fireInterval = window.setInterval(() => onShoot(), 200);
-  };
-
-  button.addEventListener('pointerdown', start);
-  button.addEventListener('pointerup', stop);
-  button.addEventListener('pointerleave', stop);
-  button.addEventListener('pointercancel', stop);
-
-  return () => {
-    button.removeEventListener('pointerdown', start);
-    button.removeEventListener('pointerup', stop);
-    button.removeEventListener('pointerleave', stop);
-    button.removeEventListener('pointercancel', stop);
-    stop();
-  };
+  pad.addEventListener('pointerdown', down); pad.addEventListener('pointermove', move); pad.addEventListener('pointerup', up);
+  pad.addEventListener('pointercancel', up); pad.addEventListener('lostpointercapture', up); pad.addEventListener('pointerleave', leave);
+  return { reset, dispose: () => {
+    reset(); pad.removeEventListener('pointerdown', down); pad.removeEventListener('pointermove', move); pad.removeEventListener('pointerup', up);
+    pad.removeEventListener('pointercancel', up); pad.removeEventListener('lostpointercapture', up); pad.removeEventListener('pointerleave', leave);
+  } };
 }
 
 function isTouchDevice(): boolean {

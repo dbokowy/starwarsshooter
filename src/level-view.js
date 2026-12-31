@@ -1,6 +1,13 @@
 // Improve distant depth precision without clipping the chase view.
 export const FLIGHT_CAMERA_NEAR = 3;
 
+/** Widen the vertical view on portrait touch screens without changing desktop framing. */
+export function mobileFlightFov(baseFov, aspect, isMobile) {
+  if (!isMobile || !Number.isFinite(aspect) || aspect >= 1) return baseFov;
+  const radians = baseFov * Math.PI / 360;
+  return Math.min(110, 360 / Math.PI * Math.atan(Math.tan(radians) / Math.max(.6, aspect)));
+}
+
 /** Snap the camera and movement history to the player after a level teleport. */
 export function resetFlightView(camera, player, smoothedLook, previousPosition, cameraOffset, lookOffset) {
   camera.position.copy(cameraOffset).applyQuaternion(player.quaternion).add(player.position);

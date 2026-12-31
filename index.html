@@ -2,7 +2,7 @@
 <html lang="pl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Star Wars Space Shooter</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 </head>
@@ -46,8 +46,8 @@
           <button id="mobile-roll-left" class="mobile-btn ghost icon-btn icon-roll-left"><span class="sr-only">Roll w lewo</span></button>
           <button id="mobile-roll-right" class="mobile-btn ghost icon-btn icon-roll-right"><span class="sr-only">Roll w prawo</span></button>
         </div>
-        <button id="mobile-turbo" class="mobile-turbo" type="button" disabled>⚡ TURBO</button>
-        <button id="mobile-torpedo" class="mobile-torpedo" type="button" hidden disabled>TORPEDA</button>
+        <button id="mobile-turbo" class="mobile-turbo" type="button" disabled><svg class="mobile-special-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 5 13h6l-1 9 9-12h-6z"/></svg><span>TURBO</span></button>
+        <button id="mobile-torpedo" class="mobile-torpedo" type="button" hidden disabled><svg class="mobile-special-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c-2.7 2.2-4 5-4 8v6l-3 3v2l5-2h4l5 2v-2l-3-3v-6c0-3-1.3-5.8-4-8zM10 11h4"/></svg><span>TORPEDA</span></button>
       </div>
     </div>
   </div>
@@ -173,6 +173,7 @@
         <li><strong>Ogien</strong> - strzal</li>
         <li><strong>Boost</strong> - przyspieszenie (stuknij 2x - boost)</li>
         <li><strong>Turbo</strong> - użyj zebranego ładunku turbo</li>
+        <li><strong>Torpeda</strong> - strzał w namierzony cel (od drugiej mapy)</li>
         <li><strong>Roll L / Roll R</strong> - beczki unikowe</li>
       </ul>
       <button id="controls-close">Zaczynam</button>

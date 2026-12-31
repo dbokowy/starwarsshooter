@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import * as view from '../src/level-view.js';
 
+test('portrait touch view widens smoothly while landscape and desktop framing remain unchanged', () => {
+  assert.equal(view.mobileFlightFov(70, 16 / 9, false), 70);
+  assert.equal(view.mobileFlightFov(70, 16 / 9, true), 70);
+  assert.equal(view.mobileFlightFov(70, .46, false), 70);
+  assert.ok(view.mobileFlightFov(70, .46, true) > 90);
+  assert.ok(view.mobileFlightFov(70, .46, true) <= 100);
+  assert.ok(view.mobileFlightFov(70, .8, true) < view.mobileFlightFov(70, .46, true));
+});
+
 test('flight camera improves distant depth precision without clipping the chase view', () => {
   assert.ok(view.FLIGHT_CAMERA_NEAR >= 3 && view.FLIGHT_CAMERA_NEAR < 5);
   const quantizedDepth = (near, distance) => {
