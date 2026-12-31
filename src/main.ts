@@ -14,7 +14,7 @@ import { setEnvironmentLightingLevel } from './environment-lighting.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { nextEncounter, levelTwoWave, debugWave, FIRST_WAVE_DELAY_MS, ALLY_REINFORCEMENT_LEAD_MS, reinforcementDelay, presentationTypes, presentationBlend, resultRetryLevel, cruiserWaveUnlocked, deathStarWaveUnlocked } from './level-flow.js';
 import { carryFlightCamera, flightCameraBlend, moveFlightTowardBackdrop, resetFlightView } from './level-view.js';
-import { createLevelIntro } from './level-intro.js';
+import { createLevelIntro, firstLevelStartQuaternion } from './level-intro.js';
 import { prepareLevelAssets } from './level-loading.js';
 import { waveArrivalView, WAVE_ARRIVAL_FOV, flightCameraSettled } from './wave-arrival-camera.js';
 import { createDeathStarLight, moveDeathStarLight, createLevelTwoFillLight, LEVEL_TWO_SUN_POSITION, LEVEL_TWO_LIGHT_POSITION, LEVEL_TWO_LIGHT_COLOR, LEVEL_TWO_LIGHT_INTENSITY, prepareLevelTwoSun, updateLevelTwoSunPosition, updateSunHalo } from './death-star.js';
@@ -1021,6 +1021,8 @@ function startGame(): void {
   if (resultModal) resultModal.classList.add('hidden');
   winPending = false;
   wave = 1;
+  const imperialTarget = destroyer?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(20000, -120, 7000);
+  player.root.quaternion.copy(firstLevelStartQuaternion(player.root.position, imperialTarget));
   beginLevelIntro(1, planet?.position ?? new THREE.Vector3(0, -2000, -12000), queueFirstWave);
 }
 

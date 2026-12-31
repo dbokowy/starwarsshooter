@@ -45,3 +45,30 @@ test('the first-level shot has no wingman and lasts 2.5 seconds after arrival', 
   assert.equal(intro.sample(5.1).showWingman, false);
   assert.equal(intro.sample(5.3).phase, 'complete');
 });
+
+test('first-level fly-in approaches a fixed camera and grows dramatically in frame', () => {
+  const end = new THREE.Vector3(0, 0, 40), planet = new THREE.Vector3(0, -2000, -12000);
+  const intro = createLevelIntro({ level: 1, startPosition: end, startQuaternion: new THREE.Quaternion(), sourcePosition: planet });
+  const first = intro.sample(0), midpoint = intro.sample(1.35), arrival = intro.sample(2.7), hero = intro.sample(4);
+  for (const frame of [midpoint, arrival, hero]) {
+    assert.ok(frame.cameraPosition.distanceTo(first.cameraPosition) < 1e-8, 'camera does not follow the fighter');
+    assert.ok(frame.lookTarget.distanceTo(first.lookTarget) < 1e-8, 'camera direction remains fixed');
+  }
+  assert.ok(first.cameraPosition.distanceTo(first.position) > 40 * arrival.cameraPosition.distanceTo(arrival.position), 'ship grows substantially as it approaches');
+  const camera = new THREE.PerspectiveCamera(52, 16 / 9, 3, 50000);
+  camera.position.copy(first.cameraPosition); camera.lookAt(first.lookTarget); camera.updateMatrixWorld();
+  for (const frame of [first, midpoint, arrival]) {
+    const projected = frame.position.clone().project(camera);
+    assert.ok(Math.abs(projected.x) < .8 && Math.abs(projected.y) < .8 && projected.z < 1, 'ship stays in the camera view');
+  }
+});
+
+test('first-map starting orientation points the nose at the imperial destroyer', async () => {
+  const { firstLevelStartQuaternion } = await import('../src/level-intro.js');
+  const position = new THREE.Vector3(0, 0, 40), destroyer = new THREE.Vector3(20000, -120, 7000);
+  const q = firstLevelStartQuaternion(position, destroyer);
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  const expected = destroyer.clone().sub(position).setY(0).normalize();
+  assert.ok(forward.dot(expected) > .99999, 'nose points at the destroyer in the flight plane');
+  assert.ok(Math.abs(forward.y) < 1e-9, 'ship starts level without pitch');
+});
