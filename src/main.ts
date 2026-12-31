@@ -31,7 +31,7 @@ import { createDeathStarCharge } from './death-star-charge.js';
 import { createBackgroundBattle, createImperialCapitalShips, createRebelCapitalShip, createCapitalFire, createCapitalHullExplosion, LEVEL_TWO_CAPITAL_LAYOUT } from './background-battle.js';
 import { capitalFleetSpeed, createCapitalFleetMotion } from './capital-fleet-motion.js';
 import { createAmbientSquadrons } from './ambient-squadrons.js';
-import { createDebrisController, createDebrisProjectileHit } from './debris-field.js';
+import { createDebrisController, createDebrisProjectileHit, appendRenderedDebrisObstacles } from './debris-field.js';
 import { createExplosionDebris, createBackgroundFighterExplosion } from './explosion-debris.js';
 import { createDestroyedCapitalController } from './destroyed-capital.js';
 import { createWreckEnemyCollisions } from './wreck-encounter.js';
@@ -530,6 +530,7 @@ function applyGameSettings(next = gameSettings, persist = true): void {
   gameSettings = normalizeSettings(next);
   inputController.setBindings(gameSettings.bindings);
   enemies.setAimSpread(difficultySpread(gameSettings.difficulty));
+  enemies.setDifficulty(gameSettings.difficulty);
   listener.setMasterVolume(gameSettings.sfxVolume);
   document.documentElement.style.setProperty('--scene-brightness', String(gameSettings.brightness));
   if (bgMusicEl) { bgMusicEl.volume = gameSettings.musicVolume; bgMusicEl.muted = gameSettings.musicMuted; }
@@ -1063,7 +1064,8 @@ function buildObstacles(): Obstacle[] {
   if (destroyer && level === 1) {
     list.push({ position: destroyer.position, radius: 420 });
   }
-  if (level === 1) asteroids.forEach(ast => list.push({ position: ast.mesh.position, radius: ast.radius + 8 }));
+  if (level === 1) asteroids.forEach(ast => list.push({ position: ast.mesh.position, radius: ast.radius + 8, hazard: true }));
+  if (level === 2) appendRenderedDebrisObstacles(list, debrisController.field);
   return list;
 }
 

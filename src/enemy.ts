@@ -60,6 +60,7 @@ type EnemyShip = {
 export type Obstacle = {
   position: THREE.Vector3;
   radius: number;
+  hazard?: boolean;
 };
 
 type LoadedModel = {
@@ -191,6 +192,7 @@ export class EnemySquadron {
   };
   private fireEnabled = true;
   private aimSpread = 0;
+  private avoidanceDifficulty: 'easy' | 'normal' | 'hard' = 'normal';
   private readonly avoidanceRadius = 22;
   private readonly obstacleBuffer = 30;
   private readonly healthBarWidth = 7.2; // 50% longer than before
@@ -601,6 +603,13 @@ export class EnemySquadron {
     const desiredVel = desiredPos.sub(enemy.root.position).normalize().multiplyScalar(enemy.archetype.speedTarget);
 
     const avoidance = new THREE.Vector3();
+    const profile = {
+      easy: { horizon: .55, strength: .22, failure: 1.25 },
+      normal: { horizon: .78, strength: .4, failure: .65 },
+      hard: { horizon: 1.4, strength: .85, failure: .3 }
+    }[this.avoidanceDifficulty];
+    const heading = enemy.velocity.lengthSq() > 25 ? enemy.velocity.clone().normalize() : desiredVel.clone().normalize();
+    const lookahead = Math.max(enemy.velocity.length(), enemy.archetype.speedTarget * .7) * profile.horizon;
     let asteroidPush = 0;
     this.enemies.forEach(other => {
       if (other === enemy) return;
@@ -620,9 +629,23 @@ export class EnemySquadron {
         avoidance.add(offset.normalize().multiplyScalar(strength));
         asteroidPush += 1;
       }
+      if (!obstacle.hazard || dist > lookahead + obstacle.radius + 45) return;
+      const relative = obstacle.position.clone().sub(enemy.root.position);
+      const ahead = relative.dot(heading);
+      if (ahead <= 0 || ahead >= lookahead) return;
+      const away = heading.clone().multiplyScalar(ahead).sub(relative);
+      const lateral = away.length();
+      const clearance = obstacle.radius + (enemy.boundingRadius || 6) + 12;
+      if (lateral >= clearance) return;
+      if (lateral < .001) {
+        away.crossVectors(heading, this.worldUp);
+        if (away.lengthSq() < .001) away.set(1, 0, 0);
+      }
+      const urgency = (1 - ahead / lookahead * .45) * (1 - lateral / clearance * .35);
+      avoidance.addScaledVector(away.normalize(), enemy.archetype.speedTarget * profile.strength * urgency);
     });
 
-    if (asteroidPush > 0 && Math.random() < enemy.archetype.collisionFailChance) {
+    if (asteroidPush > 0 && Math.random() < enemy.archetype.collisionFailChance * profile.failure) {
       avoidance.multiplyScalar(0.35); // occasional intentional failure to dodge
     }
 
@@ -744,6 +767,10 @@ export class EnemySquadron {
 
   setAimSpread(spread: number): void {
     this.aimSpread = Number.isFinite(spread) ? THREE.MathUtils.clamp(spread, 0, .3) : 0;
+  }
+
+  setDifficulty(level: string): void {
+    this.avoidanceDifficulty = level === 'easy' || level === 'hard' ? level : 'normal';
   }
 
   shiftTimers(milliseconds: number): void {

@@ -208,6 +208,14 @@ export function createDebrisProjectileHit({ debris, wreck, onDestroy }) {
   };
 }
 
+// Match the exact set used by collision detection: invisible debris is harmless.
+export function appendRenderedDebrisObstacles(list, field) {
+  if (!field?.group.visible) return;
+  for (const item of field.renderedInstances) {
+    if (!item.destroyed) list.push({ position: item.position, radius: item.size * .6, hazard: true });
+  }
+}
+
 // Models are requested only after level two starts and then reused on return.
 // A transition back to level one during loading never attaches the field.
 export function createDebrisController({ loader, scene, player, camera, assetPath, mobile = false, onError = console.warn }) {
