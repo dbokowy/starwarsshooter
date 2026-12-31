@@ -3,6 +3,47 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { createServer } from 'vite';
 
+test('wake heads remain attached to transformed cannon anchors between history samples', async () => {
+  const { createPlayerBoostTrails } = await import('../src/player-boost-trails.js');
+  const scene = new THREE.Scene(), root = new THREE.Object3D(); scene.add(root);
+  const tips = [new THREE.Vector3(-6, 2, -3), new THREE.Vector3(7, -2, -3)];
+  const trails = createPlayerBoostTrails({ scene, root, wingtips: tips });
+  trails.update(.04, true);
+  root.position.set(3, 1, -8); root.rotation.y = .3;
+  trails.update(.01, true); // Below the history sampling interval.
+  root.updateWorldMatrix(true, false);
+  const geometry = trails.group.geometry, position = geometry.getAttribute('position');
+  assert.ok(geometry.drawRange.count >= 4, 'both anchors have a live segment');
+  for (const tip of tips) {
+    const expected = tip.clone().applyMatrix4(root.matrixWorld);
+    let found = false;
+    for (let i = 0; i < geometry.drawRange.count; i++) {
+      if (new THREE.Vector3().fromBufferAttribute(position, i).distanceTo(expected) < .0001) found = true;
+    }
+    assert.ok(found, 'wake reaches the current world position of the cannon');
+  }
+});
+
+test('player and escort wake origins use cannon offsets rather than engine offsets', async () => {
+  const server = await createServer({configFile:false, server:{middlewareMode:true, hmr:false, watch:null}, appType:'custom'});
+  const originalDocument = globalThis.document;
+  try {
+    globalThis.document = {createElement: () => ({getContext: () => ({createRadialGradient: () => ({addColorStop(){}}),fillRect(){}})})};
+    const { PlayerController } = await server.ssrLoadModule('/src/player.ts');
+    const tips = [new THREE.Vector3(-6, 2, -3), new THREE.Vector3(7, -2, -3)];
+    const config = {baseSpeed:4.6,boostMultiplier:26,maxHealth:100,strafeSpeed:18,flameOffsets:[new THREE.Vector3(0,0,5)],muzzleOffsets:tips};
+    const scene = new THREE.Scene(), player = new PlayerController({},scene,config,{minZ:-5000,maxZ:5000,minX:-5000,maxX:5000,minY:-5000,maxY:5000},{});
+    player.root.position.set(0,0,0); player.root.updateWorldMatrix(true, false);
+    player.boostWingTrails.update(.04, true); player.root.position.z = -5; player.boostWingTrails.update(.04, true);
+    const position = player.boostWingTrails.group.geometry.getAttribute('position');
+    assert.equal(position.getZ(0), -8, 'trail starts at the cannon, not the engines');
+    const escort = new THREE.Group(); scene.add(escort);
+    const effects = player.createAlliedEffects(escort);
+    effects.update(100, 0, .04); escort.position.z = -5; effects.update(100, .04, .04);
+    assert.equal(scene.getObjectByName('allied-boost-wing-trails').geometry.getAttribute('position').getZ(0), -8, 'escort shares the correct anchors');
+  } finally { globalThis.document=originalDocument; await server.close(); }
+});
+
 test('boost wakes use four distinct wingtips, follow motion and clear immediately when disabled', async () => {
   const { createPlayerBoostTrails } = await import('../src/player-boost-trails.js');
   const scene = new THREE.Scene(), root = new THREE.Object3D(); scene.add(root);

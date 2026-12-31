@@ -91,8 +91,7 @@ export class PlayerController {
     this.health = config.maxHealth;
     this.engineFlames = new EngineFlames(this.root, config.flameOffsets);
     this.engineMalfunction = createEngineMalfunction(config.flameOffsets.length, Math.random, 1.5);
-    const wingtipZ = config.flameOffsets[0]?.z ?? 4.8;
-    const wingtips = (config.muzzleOffsets ?? []).map(offset => offset.clone().setZ(wingtipZ));
+    const wingtips = (config.muzzleOffsets ?? []).map(offset => offset.clone());
     this.boostWingTrails = createPlayerBoostTrails({ scene, root: this.root, wingtips });
     this.root.rotation.order = 'YXZ'; // keep pitch intuitive after yaw
     this.root.position.copy(this.startPosition);
@@ -566,8 +565,7 @@ export class PlayerController {
   createAlliedEffects(parent: THREE.Object3D): { update: (speed: number, time: number, delta?: number, fault?: {engineIndex: number; intensity: number}) => void; reset: () => void } {
     const flames = new EngineFlames(parent, this.config.flameOffsets);
     flames.attach();
-    const wingtipZ = this.config.flameOffsets[0]?.z ?? 4.8;
-    const wingtips = (this.config.muzzleOffsets ?? this.config.flameOffsets).map(offset => offset.clone().setZ(wingtipZ));
+    const wingtips = (this.config.muzzleOffsets ?? this.config.flameOffsets).map(offset => offset.clone());
     const boostWakes = createPlayerBoostTrails({ scene: this.scene, root: parent, wingtips });
     boostWakes.group.name = 'allied-boost-wing-trails';
     const trails = this.wingTrails.map(original => {
