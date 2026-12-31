@@ -604,7 +604,7 @@ function updateLevelIntro(delta: number): void {
   smoothedLook.copy(view.lookTarget); camera.lookAt(smoothedLook);
   introLight.visible = true; introLight.position.copy(view.cameraPosition).add(new THREE.Vector3(0, 30, 0));
   introLight.target.position.copy(view.lookTarget);
-  camera.fov = 52; camera.updateProjectionMatrix();
+  camera.fov = level === 2 ? WAVE_ARRIVAL_FOV : 52; camera.updateProjectionMatrix();
   if (view.phase === 'complete') { levelIntro = null; introLight.visible = false; afterIntroCameraReturn = intro.after; }
 }
 

@@ -13,6 +13,7 @@ export function firstLevelStartQuaternion(position, target) {
 
 /** A deterministic opening shot; time is advanced only while gameplay is unpaused. */
 export function createLevelIntro({ level, startPosition, startQuaternion, sourcePosition, cameraOffset = new THREE.Vector3(0, 6, 14), lookOffset = new THREE.Vector3(0, 2.3, -14) }) {
+  if (level === 2) return createSecondLevelIntro({ startPosition, startQuaternion, sourcePosition, cameraOffset, lookOffset });
   const end = startPosition.clone(), endRotation = startQuaternion.clone();
   const sourceDirection = sourcePosition.clone().sub(end);
   if (sourceDirection.lengthSq() < 1) sourceDirection.set(0, 0, -1000);
@@ -49,6 +50,44 @@ export function createLevelIntro({ level, startPosition, startQuaternion, source
     const phase = t >= duration ? 'complete' : level === 1 && t >= heroEnd ? 'camera-return' : t < APPROACH ? 'approach'
       : level === 2 && t < APPROACH + WINGMAN_ARRIVAL ? 'wingman' : 'formation';
     return { phase, position, quaternion, cameraPosition, lookTarget, showWingman: level === 2 && t >= APPROACH };
+  }
+  return { duration, sample };
+}
+
+/** Fixed-camera approach from the rebel fleet, followed by a frontal formation
+ * shot and an orbit back to the exact gameplay pose. */
+function createSecondLevelIntro({ startPosition, startQuaternion, sourcePosition, cameraOffset, lookOffset }) {
+  const approach = 1.5, heroEnd = approach + WINGMAN_ARRIVAL + HERO_SHOT;
+  const duration = heroEnd + CAMERA_RETURN;
+  const end = startPosition.clone(), endRotation = startQuaternion.clone();
+  const towardSource = sourcePosition.clone().sub(end);
+  if (towardSource.lengthSq() < 1) towardSource.set(0, 0, -1000);
+  const distance = Math.max(700, towardSource.length() * .72);
+  const start = end.clone().addScaledVector(towardSource.normalize(), distance);
+  const heading = end.clone().sub(start).normalize();
+  const right = new THREE.Vector3().crossVectors(heading, new THREE.Vector3(0, 1, 0));
+  if (right.lengthSq() < 1e-8) right.set(1, 0, 0); else right.normalize();
+  const fixedCamera = end.clone().addScaledVector(heading, 80).add(new THREE.Vector3(0, 20, 0));
+  const fixedLook = end.clone().addScaledVector(heading, 15).addScaledVector(right, -12).add(new THREE.Vector3(0, 3, 0));
+  const cameraStartOffset = fixedCamera.clone().sub(end);
+  const cameraEndOffset = cameraOffset.clone().applyQuaternion(endRotation);
+  const cameraTurn = new THREE.Quaternion().setFromUnitVectors(cameraStartOffset.clone().normalize(), cameraEndOffset.clone().normalize());
+  const finalLook = lookOffset.clone().applyQuaternion(endRotation).add(end);
+
+  function sample(time) {
+    const t = THREE.MathUtils.clamp(time, 0, duration);
+    const progress = 1 - Math.pow(1 - Math.min(t / approach, 1), 4);
+    const position = start.clone().lerp(end, progress);
+    const returnBlend = THREE.MathUtils.smoothstep(t - heroEnd, 0, CAMERA_RETURN);
+    const facing = new THREE.Quaternion().setFromUnitVectors(forward, fixedCamera.clone().sub(position).normalize());
+    const quaternion = facing.slerp(endRotation, returnBlend);
+    const orbit = new THREE.Quaternion().slerp(cameraTurn, returnBlend);
+    const cameraDistance = THREE.MathUtils.lerp(cameraStartOffset.length(), cameraEndOffset.length(), returnBlend);
+    const cameraPosition = cameraStartOffset.clone().normalize().applyQuaternion(orbit).multiplyScalar(cameraDistance).add(end);
+    const lookTarget = fixedLook.clone().lerp(finalLook, returnBlend);
+    const phase = t >= duration ? 'complete' : t >= heroEnd ? 'camera-return' : t < approach ? 'approach'
+      : t < approach + WINGMAN_ARRIVAL ? 'wingman' : 'formation';
+    return { phase, position, quaternion, cameraPosition, lookTarget, showWingman: t >= approach };
   }
   return { duration, sample };
 }
