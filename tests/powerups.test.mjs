@@ -1,0 +1,196 @@
+﻿import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import * as THREE from 'three';
+import { createPowerups, TURBO_DURATION, TURBO_SPEED, powerupsAvailable } from '../src/powerups.js';
+
+const tick = (system, player, dt, level, wave, enabled = true, from = player.position) =>
+  system.update({ delta: dt, level, wave, enabled, previousPosition: from });
+function setup(opts = {}) {
+  const scene = new THREE.Scene(), player = new THREE.Object3D(); scene.add(player);
+  let repairs = 0;
+  const system = createPowerups({ scene, player, random: () => .5, onShield: () => { repairs++; return true; }, ...opts });
+  return { scene, player, system, get repairs() { return repairs; } };
+}
+
+test('pickups are restricted to level one wave three and level two wave one onward', () => {
+  for (const [level,wave,expected] of [[1,1,false],[1,2,false],[1,3,true],[2,0,false],[2,1,true]]) assert.equal(powerupsAvailable(level,wave),expected);
+  const {system,player}=setup();
+  for(let i=0;i<200;i++) tick(system,player,.1,1,2);
+  assert.ok(system.items.every(item=>!item.active));
+  for(let i=0;i<50;i++) tick(system,player,.1,1,3);
+  assert.equal(system.items.filter(item=>item.active).length,2);
+});
+
+test('pickups stay spaced and bounded, avoid unsafe locations and collect on a swept flight path', () => {
+  const game=setup(), {system,player}=game;
+  for(let i=0;i<150;i++) tick(system,player,.1,2,1);
+  assert.equal(system.items.filter(item=>item.active).length,2);
+  const shield=system.items.find(item=>item.kind==='shield'), turbo=system.items.find(item=>item.kind==='turbo');
+  assert.ok(shield.position.distanceTo(turbo.position)>60);
+  assert.ok(shield.group.visible&&turbo.group.visible);
+  const from=shield.position.clone().add(new THREE.Vector3(-40,0,0));player.position.copy(shield.position).add(new THREE.Vector3(40,0,0));
+  tick(system,player,.01,2,1,true,from);assert.equal(game.repairs,1);assert.equal(shield.active,false);
+  const blocked=setup({isSafe:()=>false});for(let i=0;i<200;i++)tick(blocked.system,blocked.player,.1,2,1);
+  assert.ok(blocked.system.items.every(item=>!item.active));
+});
+
+test('a single turbo charge activates immediately, expires after three seconds and pauses cleanly', () => {
+  const {system,player}=setup();
+  assert.equal(system.activateTurbo(),false);
+  for(let i=0;i<150;i++)tick(system,player,.1,2,1);
+  const item=system.items.find(item=>item.kind==='turbo');player.position.copy(item.position);tick(system,player,.01,2,1);
+  assert.equal(system.turbo.ready,true);assert.equal(system.activateTurbo(),true);assert.equal(system.turbo.ready,false);
+  assert.equal(system.turbo.remaining,TURBO_DURATION);assert.equal(TURBO_SPEED,450);
+  tick(system,player,1,2,1,false);assert.equal(system.turbo.remaining,TURBO_DURATION,'paused during cinematics/settings');
+  for(let i=0;i<31;i++)tick(system,player,.1,2,1);assert.equal(system.turbo.remaining,0);
+  assert.equal(system.activateTurbo(),false);system.reset();assert.equal(system.turbo.ready,false);
+});
+
+test('a slow frame still consumes the actual turbo duration', () => {
+  const {system,player}=setup();for(let i=0;i<150;i++)tick(system,player,.1,2,1);
+  const item=system.items.find(item=>item.kind==='turbo');player.position.copy(item.position);tick(system,player,.01,2,1);
+  assert.equal(system.activateTurbo(),true);tick(system,player,3.2,2,1);assert.equal(system.turbo.remaining,0);
+});
+
+test('full-health ships cannot waste a shield pickup, and resetting clears the field', () => {
+  let health=100; const game=setup({onShield:()=>{if(health===100)return false;health=100;return true;}});
+  const {system,player}=game;for(let i=0;i<50;i++)tick(system,player,.1,2,1);
+  const shield=system.items.find(item=>item.kind==='shield');player.position.copy(shield.position);
+  tick(system,player,.1,2,1);assert.equal(shield.active,true);
+  health=40;tick(system,player,.1,2,1);assert.equal(health,100);assert.equal(shield.active,false);
+  system.reset();assert.equal(system.turbo.ready,false);assert.equal(system.turbo.remaining,0);assert.ok(system.items.every(item=>!item.active));
+});
+
+test('collected pickups do not rapidly respawn or stack extra turbo charges', () => {
+  const {system,player}=setup();
+  for(let i=0;i<150;i++)tick(system,player,.1,2,1);
+  const shield=system.items.find(item=>item.kind==='shield'), turbo=system.items.find(item=>item.kind==='turbo');
+  player.position.copy(shield.position);tick(system,player,.01,2,1);
+  player.position.copy(turbo.position);tick(system,player,.01,2,1);
+  assert.equal(system.turbo.ready,true);
+  for(let i=0;i<340;i++)tick(system,player,.1,2,1);
+  assert.equal(shield.active,false,'shield stays unavailable for at least 35 seconds');
+  assert.equal(turbo.active,false,'a stored charge prevents another pickup from spawning');
+  for(let i=0;i<120;i++)tick(system,player,.1,2,1);
+  assert.equal(shield.active,true);assert.equal(turbo.active,false);
+});
+
+test('missile pickup stays unavailable without a torpedo system and on level one', () => {
+  const missing = setup();
+  for (let i=0; i<500; i++) tick(missing.system, missing.player, .1, 2, 1);
+  const item = missing.system.items.find(item => item.kind === 'missiles');
+  assert.ok(item, 'the future pickup is prepared');
+  assert.equal(item.active, false, 'a pickup cannot spawn without a torpedo system');
+  const attached = setup({torpedoes:{getCount:()=>0,setCount:()=>{}}});
+  for (let i=0; i<500; i++) tick(attached.system, attached.player, .1, 1, 3);
+  assert.equal(attached.system.items.find(item=>item.kind==='missiles').active, false);
+});
+
+test('missile pickup refills zero or one torpedo to two, and is not wasted at two', () => {
+  for (const initial of [0,1,2]) {
+    let count=initial, updates=0, notices=0;
+    const {system,player}=setup({torpedoes:{getCount:()=>count,setCount:n=>{count=n;updates++;}},onMissilesReady:()=>notices++});
+    for(let i=0;i<230;i++) tick(system,player,.1,2,1);
+    const item=system.items.find(item=>item.kind==='missiles');
+    assert.ok(item.active);
+    player.position.copy(item.position); tick(system,player,.01,2,1);
+    assert.equal(count,2); assert.equal(updates,initial<2?1:0);
+    assert.equal(notices,initial<2?1:0); assert.equal(item.active,initial===2);
+  }
+});
+
+test('a torpedo provider can be connected later and disconnected without leaving a pickup', () => {
+  const {system,player}=setup();
+  for(let i=0;i<300;i++)tick(system,player,.1,2,1);
+  const item=system.items.find(item=>item.kind==='missiles');
+  assert.equal(item.active,false);
+  system.setTorpedoProvider({getCount:()=>1,setCount:()=>{}});
+  for(let i=0;i<230;i++)tick(system,player,.1,2,1);
+  assert.equal(item.active,true);
+  system.setTorpedoProvider(null);tick(system,player,.1,2,1);
+  assert.equal(item.active,false);assert.equal(item.group.visible,false);
+});
+
+test('the three models load once, preserve their animations and fall back after failure', async () => {
+  const {system,player}=setup();
+  const loads=[];
+  const loader={loadAsync:async url=>{
+    loads.push(url);
+    if(url.endsWith('/shield.glb')) throw new Error('test load failure');
+    const scene=new THREE.Group(), mesh=new THREE.Mesh(new THREE.BoxGeometry(2,2,1),new THREE.MeshBasicMaterial());
+    mesh.name='Beacon';scene.add(mesh);
+    return {scene,animations:[new THREE.AnimationClip('Hover',1,[new THREE.VectorKeyframeTrack('Beacon.position',[0,1],[0,0,0,0,1,0])])]};
+  }};
+  const warnings=[], originalWarn=console.warn;
+  let result;
+  try {
+    console.warn=(...args)=>warnings.push(args);
+    result=await system.loadModels(loader,'/assets');
+    await system.loadModels(loader,'/assets');
+  } finally { console.warn=originalWarn; }
+  assert.equal(warnings.length,1, 'a failed model is reported');
+  assert.equal(loads.length,3,'each asset is requested only once');
+  assert.equal(result.filter(x=>x.loaded).length,2);
+  const turbo=system.items.find(item=>item.kind==='turbo'), shield=system.items.find(item=>item.kind==='shield');
+  const model=turbo.group.getObjectByName('pickup-model-turbo');
+  assert.ok(model);assert.ok(!shield.group.getObjectByName('pickup-model-shield'));
+  assert.ok(shield.group.children.some(child=>child.visible),'failed model retains a usable fallback');
+  const mesh=model.getObjectByName('Beacon'), y=mesh.position.y;
+  turbo.active=true;turbo.position.set(0,0,-200);
+  for(let i=0;i<5;i++)tick(system,player,.1,2,1);
+  assert.notEqual(mesh.position.y,y,'the supplied hover animation advances');
+});
+
+test('new available waves replenish shield and turbo at fresh positions without touching missiles or a stored charge', () => {
+  let seed=9;
+  const random=()=>{ seed=(seed*1664525+1013904223)>>>0;return seed/0x100000000; };
+  const {system,player}=setup({random,torpedoes:{getCount:()=>1,setCount:()=>{}}});
+  tick(system,player,.1,1,2);
+  assert.ok(system.items.every(item=>!item.active));
+  tick(system,player,.1,1,3);
+  const shield=system.items.find(item=>item.kind==='shield'), turbo=system.items.find(item=>item.kind==='turbo'), missiles=system.items.find(item=>item.kind==='missiles');
+  assert.ok(shield.active && turbo.active, 'both rewards appear when the first eligible wave begins');
+  const shieldBefore=shield.position.clone(), turboBefore=turbo.position.clone();
+  const missileTimer=missiles.timer;
+  tick(system,player,.1,1,4,false);
+  assert.ok(shield.position.equals(shieldBefore), 'a paused presentation does not advance the wave');
+  tick(system,player,.1,1,4);
+  assert.ok(shield.active && turbo.active);
+  assert.ok(shield.position.distanceTo(shieldBefore)>=40, 'shield moves away from its old location');
+  assert.ok(turbo.position.distanceTo(turboBefore)>=40, 'turbo moves away from its old location');
+  assert.ok(shield.position.distanceTo(turbo.position)>=70);
+  assert.equal(missiles.timer,missileTimer, 'level-one missile pickup is unaffected');
+  player.position.copy(turbo.position);tick(system,player,.01,1,4);
+  assert.equal(system.turbo.ready,true);
+  tick(system,player,.1,1,5);
+  assert.equal(system.turbo.ready,true, 'stored turbo survives the wave change');
+  assert.equal(turbo.active,false, 'a stored charge is not duplicated');
+});
+
+test('level two wave refresh retries safely if there is no suitable location', () => {
+  let safe=true;
+  const {system,player}=setup({isSafe:()=>safe});
+  tick(system,player,.1,2,1);
+  assert.ok(system.items.find(x=>x.kind==='shield').active);
+  safe=false;tick(system,player,.1,2,2);
+  assert.ok(system.items.filter(x=>x.kind!=='missiles').every(x=>!x.active));
+  safe=true;player.position.x+=150;
+  for(let i=0;i<60;i++) tick(system,player,.1,2,2);
+  assert.ok(system.items.filter(x=>x.kind!=='missiles').every(x=>x.active));
+});
+
+test('a collected shield returns next wave while the level-two missile pickup keeps its location and timer', () => {
+  let seed=42, count=0;
+  const random=()=>{seed=(1664525*seed+1013904223)>>>0;return seed/0x100000000;};
+  const {system,player}=setup({random,torpedoes:{getCount:()=>count,setCount:n=>{count=n;}}});
+  for(let i=0;i<230;i++)tick(system,player,.1,2,1);
+  const shield=system.items.find(x=>x.kind==='shield'), missiles=system.items.find(x=>x.kind==='missiles');
+  assert.ok(shield.active && missiles.active);
+  const previous=shield.position.clone(), missilePosition=missiles.position.clone(), missileAge=missiles.age;
+  player.position.copy(shield.position); tick(system,player,.01,2,1);
+  assert.equal(shield.active,false);
+  tick(system,player,.1,2,2);
+  assert.ok(shield.active && shield.position.distanceTo(previous)>=40);
+  assert.ok(missiles.active && missiles.position.equals(missilePosition));
+  assert.ok(missiles.age>missileAge);
+});

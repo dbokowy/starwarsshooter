@@ -1,0 +1,141 @@
+import * as THREE from 'three';
+
+export const TURBO_DURATION = 3;
+export const TURBO_SPEED = 450;
+export function powerupsAvailable(level, wave) {
+  return (level === 1 && wave >= 3) || (level === 2 && wave >= 1);
+}
+
+function makePickup(kind) {
+  const color = kind === 'turbo' ? 0xffc258 : kind === 'missiles' ? 0xc086ff : 0x55ccff;
+  const group = new THREE.Group(); group.name = `pickup-${kind}`; group.visible = false;
+  const outer = new THREE.Mesh(new THREE.TorusGeometry(9, .35, 6, 32), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(9, 1.25, 6, 32), new THREE.MeshBasicMaterial({ color, transparent: true,
+    opacity: .16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  const shape = new THREE.Shape();
+  if (kind === 'turbo') {
+    shape.moveTo(1, 7); shape.lineTo(-5, -.8); shape.lineTo(-.8, -.8); shape.lineTo(-2, -7);
+    shape.lineTo(5, 2); shape.lineTo(.9, 2); shape.closePath();
+  } else if (kind === 'missiles') {
+    shape.moveTo(0, 7); shape.lineTo(-3, 3); shape.lineTo(-3, -4); shape.lineTo(-5, -7);
+    shape.lineTo(0, -5); shape.lineTo(5, -7); shape.lineTo(3, -4); shape.lineTo(3, 3); shape.closePath();
+  } else {
+    shape.moveTo(0, 7); shape.lineTo(6, 4.7); shape.lineTo(5.2, -1.5);
+    shape.quadraticCurveTo(4, -5, 0, -7); shape.quadraticCurveTo(-4, -5, -5.2, -1.5);
+    shape.lineTo(-6, 4.7); shape.closePath();
+  }
+  const icon = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: .8, bevelEnabled: true, bevelSize: .35, bevelThickness: .25, bevelSegments: 1 }),
+    new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+  const fallback = new THREE.Group(); fallback.name = 'pickup-fallback';
+  fallback.add(outer, halo, icon); group.add(fallback);
+  return group;
+}
+
+/** Fixed-size pickup pool and one stored turbo charge, independent of combat. */
+export function createPowerups({ scene, player, random = Math.random, isSafe = () => true, onShield = () => false, onTurboReady = () => {}, torpedoes = null, onMissilesReady = () => {} }) {
+  const group = new THREE.Group(); group.name = 'powerups'; group.visible = false; scene.add(group);
+  const items = ['shield', 'turbo', 'missiles'].map((kind, index) => {
+    const node = makePickup(kind); group.add(node);
+    return { kind, group: node, position: node.position, active: false, age: 0, timer: [4, 12, 22][index], mixer: null, hasSpawned: false };
+  });
+  let modelLoading = null;
+  function loadModels(loader, assetPath) {
+    if (modelLoading) return modelLoading;
+    modelLoading = Promise.all(items.map(async item => {
+      try {
+        const gltf = await loader.loadAsync(`${assetPath}/${item.kind === 'turbo' ? 'boost' : item.kind}.glb`);
+        const model = gltf.scene;
+        model.name = `pickup-model-${item.kind}`;
+        model.scale.setScalar(8);
+        item.group.add(model);
+        item.group.getObjectByName('pickup-fallback').visible = false;
+        if (gltf.animations?.length) {
+          item.mixer = new THREE.AnimationMixer(model);
+          gltf.animations.forEach(clip => item.mixer.clipAction(clip).play());
+        }
+        return { kind: item.kind, loaded: true };
+      } catch (error) {
+        console.warn(`Nie udało się załadować modelu bonusu ${item.kind}`, error);
+        return { kind: item.kind, loaded: false };
+      }
+    }));
+    return modelLoading;
+  }
+  // P-07 can attach { getCount(), setCount(count) } when its ammunition system exists.
+  function setTorpedoProvider(provider) { torpedoes = provider; }
+  const turbo = { ready: false, remaining: 0 };
+  const forward = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), candidate = new THREE.Vector3();
+  const segment = new THREE.Line3(), closest = new THREE.Vector3();
+  let time = 0, rewardWave = null;
+  function reset() {
+    turbo.ready = false; turbo.remaining = 0; time = 0; rewardWave = null; group.visible = false;
+    items.forEach((item, index) => { item.active = false; item.group.visible = false; item.age = 0; item.timer = [4, 12, 22][index]; item.hasSpawned = false; });
+  }
+  function spawn(item) {
+    forward.set(0, 0, -1).applyQuaternion(player.quaternion);
+    right.set(1, 0, 0).applyQuaternion(player.quaternion);
+    up.set(0, 1, 0).applyQuaternion(player.quaternion);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const side = item.kind === 'shield' ? -1 : item.kind === 'turbo' ? 1 : 0;
+      candidate.copy(player.position).addScaledVector(forward, 150 + random() * 110)
+        .addScaledVector(right, side * (35 + random() * 70)).addScaledVector(up, (random() - .5) * 90 + (item.kind === 'missiles' ? 45 : 0));
+      if (!isSafe(candidate, 15) || items.some(other => other.active && other !== item && other.position.distanceToSquared(candidate) < 70 * 70)) continue;
+      if (item.kind !== 'missiles' && item.hasSpawned && item.position.distanceToSquared(candidate) < 40 * 40) continue;
+      item.position.copy(candidate); item.hasSpawned = true; item.active = true; item.age = 0; item.group.visible = true; return;
+    }
+    item.timer = 5;
+  }
+  function deactivate(item) {
+    item.active = false; item.group.visible = false; item.timer = 35 + random() * 20;
+  }
+  function update({ delta, level, wave, enabled, previousPosition = player.position }) {
+    const available = !!enabled && powerupsAvailable(level, wave);
+    group.visible = available;
+    if (!enabled) return;
+    const elapsed = Math.max(Number.isFinite(delta) ? delta : 0, 0);
+    const dt = Math.min(elapsed, .25);
+    turbo.remaining = Math.max(0, turbo.remaining - elapsed);
+    if (!available) return;
+    const waveKey = `${level}:${wave}`;
+    if (waveKey !== rewardWave) {
+      rewardWave = waveKey;
+      for (const item of items) {
+        if (item.kind === 'missiles') continue;
+        item.active = false; item.group.visible = false; item.age = 0; item.timer = 0;
+      }
+    }
+    time += dt;
+    segment.set(previousPosition, player.position);
+    const stationary = previousPosition.distanceToSquared(player.position) < 1e-10;
+    for (const item of items) {
+      if (item.kind === 'missiles' && (level !== 2 || !torpedoes)) {
+        if (item.active) deactivate(item);
+        continue;
+      }
+      if (!item.active) {
+        if (item.kind === 'turbo' && (turbo.ready || turbo.remaining > 0)) continue;
+        item.timer -= dt; if (item.timer <= 0) spawn(item);
+        continue;
+      }
+      item.age += dt; item.group.rotation.y = Math.sin(time * .65) * .55;
+      item.group.rotation.z = Math.sin(time * 1.1 + (item.kind === 'turbo' ? 1 : 0)) * .12;
+      item.mixer?.update(dt);
+      if (item.age >= 80) { deactivate(item); continue; }
+      if (stationary) closest.copy(player.position); else segment.closestPointToPoint(item.position, true, closest);
+      if (closest.distanceToSquared(item.position) > 18 * 18) continue;
+      if (item.kind === 'shield') { if (!onShield()) continue; }
+      else if (item.kind === 'turbo') { if (turbo.ready || turbo.remaining > 0) continue; turbo.ready = true; onTurboReady(); }
+      else {
+        const count = torpedoes.getCount();
+        if (!Number.isFinite(count) || count >= 2) continue;
+        torpedoes.setCount(2); onMissilesReady();
+      }
+      deactivate(item);
+    }
+  }
+  function activateTurbo() {
+    if (!turbo.ready || turbo.remaining > 0) return false;
+    turbo.ready = false; turbo.remaining = TURBO_DURATION; return true;
+  }
+  return { group, items, turbo, update, activateTurbo, reset, loadModels, setTorpedoProvider };
+}
