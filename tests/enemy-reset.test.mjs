@@ -81,6 +81,36 @@ test('torpedoes destroy fighters in one hit and a full-health Lambda in two', as
   } finally {await server.close()}
 });
 
+test('one torpedo blast damages nearby active enemies once, respects cover and preserves Lambda durability', async () => {
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});
+  try {
+    const {EnemySquadron,EnemyType}=await server.ssrLoadModule('/src/enemy.ts');
+    const squad=new EnemySquadron({},new THREE.Scene(),'',{},false), destroyed=[];
+    squad.setActive(true);squad.destroyEnemy=()=>{};squad.updateHealthFill=()=>{};squad.updateShieldFill=()=>{};
+    const make=(type,x)=>{const root=new THREE.Object3D();root.position.x=x;return {root,type,health:18,shield:18,archetype:{health:18},boundingRadius:8};};
+    const direct=make(EnemyType.Fighter,0),near=make(EnemyType.Interceptor,30),shuttle=make(EnemyType.Shuttle,45),covered=make(EnemyType.Fighter,-40),far=make(EnemyType.Fighter,200);
+    squad.enemies.push(direct,near,shuttle,covered,far);
+    const onDestroyed=type=>destroyed.push(type), blocked=(_from,to)=>to.x<0;
+    const result=squad.hitByTorpedoBlast(new THREE.Vector3(),onDestroyed,{directTarget:direct.root,isBlocked:blocked});
+    assert.equal(result.directDestroyed,true);assert.equal(result.affected,3);
+    assert.deepEqual(destroyed,[EnemyType.Fighter,EnemyType.Interceptor]);
+    assert.equal(shuttle.health,9);assert.equal(shuttle.shield,0,'a blast counts as one torpedo hit on the boss');
+    assert.ok(squad.enemies.includes(covered),'cover blocks collateral damage');
+    assert.ok(squad.enemies.includes(far),'ships beyond the blast radius survive');
+    assert.equal(squad.enemies.length,3,'each destroyed ship is removed once');
+    squad.hitByTorpedoBlast(new THREE.Vector3(),onDestroyed,{isBlocked:blocked});
+    assert.ok(!squad.enemies.includes(shuttle),'a second independent blast destroys the damaged boss');
+    assert.equal(destroyed.filter(t=>t===EnemyType.Shuttle).length,1);
+    squad.setActive(false);
+    assert.equal(squad.hitByTorpedoBlast(new THREE.Vector3(),onDestroyed).affected,0,'inactive waves are protected');
+    squad.setActive(true);squad.enemies.length=0;
+    squad.enemies.push(make(EnemyType.Fighter,0),make(EnemyType.Fighter,20),make(EnemyType.Fighter,40));
+    const remaining=[];
+    squad.hitByTorpedoBlast(new THREE.Vector3(),()=>remaining.push(squad.getCount()));
+    assert.deepEqual(remaining,[2,1,0],'wave progression sees every destruction once and zero only on the last');
+  } finally {await server.close()}
+});
+
 test('active enemy guns aim within the forward 180 degrees but never shoot behind', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' });
   try {

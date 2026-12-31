@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { segmentHitsSphere } from './swept-sphere.js';
+import { segmentSphereContactTime } from './swept-sphere.js';
 
 const MAX_AMMO = 2, MAX_RANGE = 1800, SPEED = 520, TURN_RATE = 3.2;
 const forwardAxis = new THREE.Vector3(0, 0, -1), origin = new THREE.Vector3();
@@ -10,6 +10,7 @@ export function createTorpedoSystem({scene, player, camera, getTargets, onHit, i
   let level=1, count=0, locked=null, enabled=false, asset=null;
   const shots=[], point=new THREE.Vector3(), forward=new THREE.Vector3(), projected=new THREE.Vector3();
   const relativeFrom=new THREE.Vector3(), relativeTo=new THREE.Vector3(), desired=new THREE.Vector3();
+  const impactPoint=new THREE.Vector3(), probePoint=new THREE.Vector3();
   function clearShots() { for (const shot of shots) { shot.active=false; shot.root.visible=false; shot.target=null; } }
   function setLevel(next) { level=next;count=level===2?MAX_AMMO:0;locked=null;enabled=false;clearShots(); }
   function setCount(next) { count=level===2 && Number.isFinite(next) ? Math.min(MAX_AMMO,Math.max(0,Math.floor(next))) : 0; }
@@ -59,11 +60,22 @@ export function createTorpedoSystem({scene, player, camera, getTargets, onHit, i
       relativeFrom.copy(shot.previous).sub(shot.lastTarget);
       relativeTo.copy(shot.root.position).sub(target.root.position);
       shot.lastTarget.copy(target.root.position);
-      if(isBlocked(shot.previous,shot.root.position,1.5)){
-        shot.active=false;shot.root.visible=false;onBlocked(shot.root.position);continue;
+      const contact=segmentSphereContactTime(relativeFrom,relativeTo,origin,(target.boundingRadius||8)+2);
+      impactPoint.lerpVectors(shot.previous,shot.root.position,contact ?? 1);
+      if(isBlocked(shot.previous,impactPoint,1.5)){
+        // Find the near side of the obstruction, so its geometry can shield
+        // ships behind it from the resulting blast.
+        let low=0, high=contact ?? 1;
+        for(let i=0;i<10;i++) {
+          const middle=(low+high)*.5;
+          probePoint.lerpVectors(shot.previous,shot.root.position,middle);
+          if(isBlocked(shot.previous,probePoint,1.5)) high=middle; else low=middle;
+        }
+        impactPoint.lerpVectors(shot.previous,shot.root.position,low);
+        shot.active=false;shot.root.visible=false;onBlocked(impactPoint.clone());continue;
       }
-      if(segmentHitsSphere(relativeFrom,relativeTo,origin,(target.boundingRadius||8)+2)){
-        shot.active=false;shot.root.visible=false;onHit(target.root,shot.root.position.clone());continue;
+      if(contact !== null){
+        shot.active=false;shot.root.visible=false;onHit(target.root,impactPoint.clone());continue;
       }
       if(shot.age>=8){shot.active=false;shot.root.visible=false;}
     }

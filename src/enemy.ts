@@ -800,6 +800,25 @@ export class EnemySquadron {
     return true;
   }
 
+  hitByTorpedoBlast(point: THREE.Vector3, onEnemyDestroyed: (type: EnemyType) => void,
+    options: { directTarget?: THREE.Object3D, isBlocked?: (from: THREE.Vector3, to: THREE.Vector3, radius: number) => boolean } = {}): { affected: number, directDestroyed: boolean } {
+    if (!this.active) return { affected: 0, directDestroyed: false };
+    const radius = 75;
+    // Take a snapshot before removal: each active enemy may be hit only once.
+    const targets = this.enemies.filter(enemy => enemy.root === options.directTarget ||
+      (enemy.root.visible && enemy.root.position.distanceToSquared(point) <= radius * radius &&
+        !options.isBlocked?.(point, enemy.root.position, 0)));
+    let affected = 0, directDestroyed = false;
+    for (const enemy of targets) {
+      if (!this.enemies.includes(enemy)) continue;
+      const direct = enemy.root === options.directTarget;
+      const destroyed = this.hitByTorpedo(enemy.root, onEnemyDestroyed, direct ? point : enemy.root.position);
+      if (direct) directDestroyed = destroyed;
+      affected++;
+    }
+    return { affected, directDestroyed };
+  }
+
   debugExplodeOne(): EnemyType | null {
     if (!this.enemies.length) return null;
     const enemy = this.enemies[0];

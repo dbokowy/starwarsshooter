@@ -45,3 +45,19 @@ test('loss of target or obstacle prevents a hit and map reset clears projectiles
   covered.system.setLevel(2);covered.update();assert.ok(covered.system.fire());covered.update(.05);
   assert.equal(blocked,1);assert.equal(covered.hits.length,0);assert.ok(covered.system.shots.every(s=>!s.active));
 });
+
+test('detonation points stay at the collision rather than beyond the ship or obstacle on a fast frame', async()=>{
+  const impact=await setup();impact.system.setLevel(2);impact.update();assert.ok(impact.system.fire());
+  for(let i=0;i<30&&!impact.hits.length;i++)impact.update(.1);
+  assert.equal(impact.hits.length,1);
+  assert.ok(impact.hits[0][1].distanceTo(impact.root.position)<=10.001,'direct hit is on the swept target boundary');
+  let blockedPoint;
+  const covered=await setup({isBlocked:(from,to)=>from.z>-100&&to.z<=-100,onBlocked:p=>{blockedPoint=p.clone();}});
+  covered.system.setLevel(2);covered.update();assert.ok(covered.system.fire());
+  for(let i=0;i<30&&!blockedPoint;i++)covered.update(.1);
+  assert.ok(blockedPoint);assert.ok(blockedPoint.z>-100&&blockedPoint.z< -99,'obstacle explosion remains just before the cover');
+  const beyond=await setup({isBlocked:(from,to)=>from.z>-255&&to.z<=-255});
+  beyond.system.setLevel(2);beyond.update();assert.ok(beyond.system.fire());
+  for(let i=0;i<30&&!beyond.hits.length;i++)beyond.update(.1);
+  assert.equal(beyond.hits.length,1,'an obstacle behind the target does not intercept its hit');
+});

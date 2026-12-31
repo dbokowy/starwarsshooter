@@ -421,10 +421,14 @@ const torpedoes = createTorpedoSystem({
   scene, player: player.root, camera,
   getTargets: () => enemies.getAllyTargets(),
   onHit: (target: THREE.Object3D, point: THREE.Vector3) => {
-    if (!enemies.hitByTorpedo(target, onEnemyDestroyed, point)) explosions.trigger(point, 15, undefined, { scaleMultiplier: .6, intensity: 1 });
+    enemies.hitByTorpedoBlast(point, onEnemyDestroyed, { directTarget: target, isBlocked: hitBattlefieldWreck });
+    explosions.trigger(point, 24, undefined, { scaleMultiplier: .7, intensity: 1 });
   },
   isBlocked: (from: THREE.Vector3, to: THREE.Vector3, radius: number) => hitBattlefieldWreck(from, to, radius),
-  onBlocked: (point: THREE.Vector3) => explosions.trigger(point, 10, undefined, { scaleMultiplier: .5, intensity: 1 })
+  onBlocked: (point: THREE.Vector3) => {
+    enemies.hitByTorpedoBlast(point, onEnemyDestroyed, { isBlocked: hitBattlefieldWreck });
+    explosions.trigger(point, 24, undefined, { scaleMultiplier: .7, intensity: 1 });
+  }
 });
 const prepareTorpedoes = createTorpedoPreloader({ torpedoes,
   load: () => loadP07({lite: true, url: `${ASSETS_PATH}/p-07-lite.glb`}) });
