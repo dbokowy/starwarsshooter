@@ -2,6 +2,16 @@
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { createServer } from 'vite';
+import { readFileSync } from 'node:fs';
+
+test('turbo keeps speed streaks without blurring the scene and barrel rolls retain their blur', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const turboRules = [...css.matchAll(/body(?:\.is-touch)?\.turbo-active(?:\:not\(\.roll-blur\))?\s+(?:canvas|#turbo-effect)\s*\{([^}]*)\}/g)];
+  assert.ok(turboRules.some(([, declarations]) => /animation:\s*turbo-streaks/.test(declarations)));
+  assert.ok(turboRules.some(([, declarations]) => /saturate\(1\.25\)/.test(declarations)));
+  for (const [, declarations] of turboRules) assert.doesNotMatch(declarations, /blur\s*\(/);
+  assert.match(css, /body\.roll-blur\s+canvas\s*\{[^}]*blur\s*\(/);
+});
 
 test('turbo changes speed immediately, moves forward and clears on reset or destruction', async () => {
   const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});const old=globalThis.document;
