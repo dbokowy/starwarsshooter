@@ -6,7 +6,7 @@ import { TURBO_DURATION } from '../src/powerups.js';
 
 test('opis turbo podaje czas zgodny z mechaniką gry', () => {
   const entry = LEXICON_ENTRIES.find(item => item.id === 'pickups');
-  assert.ok(entry.paragraphs.some(text => text.includes(`przez ${TURBO_DURATION} sekund`)));
+  assert.ok(entry.paragraphs.some(text => text.includes(`trwa ${TURBO_DURATION} sekund`)));
 });
 
 test('encyklopedia obejmuje statki i kluczowe mechaniki obecne w grze', () => {
