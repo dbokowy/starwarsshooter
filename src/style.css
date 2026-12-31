@@ -1085,7 +1085,7 @@ body.is-touch #hud .bar-fill.speed {
 @media (max-height: 500px) { .enemy-presentation-caption { bottom: 30%; padding: 5px 16px; } }
 canvas { filter: brightness(var(--scene-brightness, 1)); }
 body.roll-blur canvas { filter: brightness(var(--scene-brightness, 1)) blur(1.4px) saturate(1.2); }
-body.turbo-active canvas { filter: brightness(var(--scene-brightness, 1)) blur(.65px) saturate(1.15); }
+body.turbo-active canvas { filter: brightness(var(--scene-brightness, 1)) blur(1.4px) saturate(1.2); }
 .turbo-hud { display: flex; align-items: center; gap: 7px; margin-top: 9px; color: #76909d; font: 600 10px/1.2 sans-serif; letter-spacing: .1em; }
 .torpedo-hud { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: #a4d8ed; font: 600 10px/1.2 sans-serif; letter-spacing: .08em; }
 .torpedo-hud[hidden], .mobile-torpedo[hidden] { display: none; }
