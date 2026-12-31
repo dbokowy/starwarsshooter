@@ -1,4 +1,5 @@
 import { createLevelMusic } from './level-music.js';
+import { applyAudioLevels } from './audio-levels.js';
 import './style.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -537,9 +538,8 @@ function applyGameSettings(next = gameSettings, persist = true): void {
   inputController.setBindings(gameSettings.bindings);
   enemies.setAimSpread(difficultySpread(gameSettings.difficulty));
   enemies.setDifficulty(gameSettings.difficulty);
-  listener.setMasterVolume(gameSettings.sfxVolume);
+  applyAudioLevels(listener, bgMusicEl, gameSettings);
   document.documentElement.style.setProperty('--scene-brightness', String(gameSettings.brightness));
-  if (bgMusicEl) { bgMusicEl.volume = gameSettings.musicVolume; bgMusicEl.muted = gameSettings.musicMuted; }
   if (musicToggleBtn) {
     musicToggleBtn.classList.toggle('active', !gameSettings.musicMuted);
     musicToggleBtn.textContent = gameSettings.musicMuted ? 'Muzyka: OFF' : 'Muzyka: ON';
