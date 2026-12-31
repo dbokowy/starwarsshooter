@@ -543,13 +543,13 @@ function setupSettings(): void {
       if (settingsOpen && loopStarted) renderScene();
       if (wasMuted && !gameSettings.musicMuted && userInteracted) playBackgroundMusic();
     },
-    onOpen: () => { settingsOpen = true; settingsPauseStarted = performance.now(); settingsPauseCountsClock = loopStarted; waveScheduler.pause(); inputController.setEnabled(false); },
+    onOpen: () => { settingsOpen = true; player.setTurboAudioPaused(true); settingsPauseStarted = performance.now(); settingsPauseCountsClock = loopStarted; waveScheduler.pause(); inputController.setEnabled(false); },
     onClose: () => {
       const duration = Math.max(0, performance.now() - settingsPauseStarted); if (settingsPauseCountsClock) totalSettingsPause += duration;
       if (arrivalFocusUntil > 0) arrivalFocusUntil += duration;
       if (followingWaveArrival) waveArrivalStarted += duration;
       if (waveArrivalHoldUntil > 0) waveArrivalHoldUntil += duration;
-      enemies.shiftTimers(duration); settingsOpen = false; inputController.setEnabled(true); waveScheduler.resume();
+      enemies.shiftTimers(duration); settingsOpen = false; player.setTurboAudioPaused(!gameStarted || levelLoading || levelTransition || isWavePresentation()); inputController.setEnabled(true); waveScheduler.resume();
       settingsWaiters.splice(0).forEach(resolve => resolve());
     }
   });
@@ -686,6 +686,7 @@ async function init() {
   });
   audioLoader.load(`${ASSETS_PATH}/shield_regeneration.mp3`, buffer => player.setShieldRegenSound(buffer));
   audioLoader.load(`${ASSETS_PATH}/xwing_boost.ogg`, buffer => player.setBoostSound(buffer));
+  audioLoader.load(`${ASSETS_PATH}/xwing-turbo.wav`, buffer => player.setTurboSound(buffer));
   audioLoader.load(`${ASSETS_PATH}/xwing_accelerate.ogg`, buffer => player.setAccelerateSound(buffer));
   audioLoader.load(`${ASSETS_PATH}/xwing_pass.ogg`, buffer => player.setRollSound(buffer));
   audioLoader.load(`${ASSETS_PATH}/explosion-fx-2.ogg`, buffer => explosions.setSoundBuffer(buffer));
@@ -723,6 +724,7 @@ function update() {
   const elapsed = Math.max(0, clock.getElapsedTime() - totalSettingsPause / 1000);
   const now = performance.now();
   updateEnemyCaption(now);
+  player.setTurboAudioPaused(!gameStarted || settingsOpen || levelLoading || levelTransition || isWavePresentation());
   if (settingsOpen) return;
   if (levelLoading) return;
   const introWasActive = !!levelIntro;

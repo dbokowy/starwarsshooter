@@ -9,6 +9,7 @@ import { createEngineMalfunction } from './player-engine-malfunction.js';
 import { createShieldRecharge } from './combat-feedback.js';
 import { createFighterLaser } from './fighter-laser.js';
 import { TURBO_SPEED } from './powerups.js';
+import { createTurboSound } from './turbo-sound.js';
 
 export type PlayerState = {
   root: THREE.Object3D;
@@ -58,6 +59,7 @@ export class PlayerController {
   private accelAudio: THREE.Audio | null = null;
   private boostActive = false;
   private turboEnabled = false;
+  private readonly turboSound = createTurboSound(() => new THREE.Audio(this.listener));
   private boostPressedLast = false;
   private boostPlayedThisHold = false;
   private normalBoostPlayedThisHold = false;
@@ -200,6 +202,12 @@ export class PlayerController {
     this.accelAudio = new THREE.Audio(this.listener);
     this.accelAudio.setBuffer(buffer);
   }
+  setTurboSound(buffer: AudioBuffer): void {
+    this.turboSound.setBuffer(buffer);
+  }
+  setTurboAudioPaused(paused: boolean): void {
+    this.turboSound.setPaused(paused);
+  }
   setRollSound(buffer: AudioBuffer): void {
     this.rollSound = buffer;
     this.rollAudio = new THREE.Audio(this.listener);
@@ -227,6 +235,7 @@ export class PlayerController {
   get turboActive(): boolean { return this.turboEnabled; }
   setTurboActive(enabled: boolean): void {
     this.turboEnabled = !!enabled && !this.destroyed;
+    this.turboSound.setActive(this.turboEnabled);
     if (this.turboEnabled) this.currentSpeed = TURBO_SPEED;
   }
 
@@ -363,7 +372,7 @@ export class PlayerController {
   }
 
   destroy(): void {
-    this.turboEnabled = false;
+    this.setTurboActive(false);
     if (this.destroyed) return;
     this.destroyed = true;
     this.shieldRecharge.reset();
@@ -376,7 +385,7 @@ export class PlayerController {
   }
 
   reset(): void {
-    this.turboEnabled = false;
+    this.setTurboActive(false);
     this.destroyed = false;
     this.shieldRecharge.reset();
     this.engineMalfunction.reset();

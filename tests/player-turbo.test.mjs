@@ -26,3 +26,18 @@ test('turbo changes speed immediately, moves forward and clears on reset or dest
     p.setTurboActive(true);p.destroy();assert.equal(p.turboActive,false);
   } finally {globalThis.document=old;await server.close()}
 });
+
+test('player turbo audio follows activation, pause, destruction and restart', async () => {
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});const old=globalThis.document;
+  try {
+    globalThis.document={body:{classList:{add(){},remove(){}}},createElement:()=>({getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){}})})};
+    const {PlayerController}=await server.ssrLoadModule('/src/player.ts');
+    const cfg={baseSpeed:4.6,boostMultiplier:26,strafeSpeed:18,maxHealth:100,flameOffsets:[],muzzleOffsets:[]};
+    const p=new PlayerController({},new THREE.Scene(),cfg,{minZ:-5000,maxZ:5000,minX:-5000,maxX:5000,minY:-5000,maxY:5000},{}),events=[];
+    p.turboSound={setActive:value=>events.push(['active',value]),setPaused:value=>events.push(['paused',value])};
+    p.setTurboActive(true);p.setTurboAudioPaused(true);p.setTurboAudioPaused(false);p.destroy();
+    assert.deepEqual(events,[['active',true],['paused',true],['paused',false],['active',false]]);
+    p.reset();p.setTurboActive(true);p.setTurboActive(false);
+    assert.deepEqual(events.slice(-3),[['active',false],['active',true],['active',false]]);
+  }finally{globalThis.document=old;await server.close()}
+});
