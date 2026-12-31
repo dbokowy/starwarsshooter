@@ -3,7 +3,7 @@ import { BINDING_LABELS, assignKey, normalizeSettings } from './game-settings.js
 
 const arrowLabels = {ArrowUp:'\u2191',ArrowDown:'\u2193',ArrowLeft:'\u2190',ArrowRight:'\u2192'};
 const labelKey = code => arrowLabels[code] || code?.replace(/^Key/, '').replace(/^Digit/, '').replace('ShiftLeft','Shift L').replace('ShiftRight','Shift P').replace('ControlLeft','Ctrl L').replace('ControlRight','Ctrl P').replace('Space','Spacja') || '\u2014';
-export function createSettingsPanel({ initial, onChange, onOpen, onClose }) {
+export function createSettingsPanel({ initial, onChange, onOpen, onClose, onAudioPreview = () => {} }) {
   const el=id=>document.getElementById(id), modal=el('settings-modal'), list=el('settings-bindings'), status=el('settings-binding-status');
   let committed=normalizeSettings(initial), settings=normalizeSettings(initial), opened=false, capturing=null, returnFocus=null;
   const lexicon=createLexicon({getBindings:()=>settings.bindings,labelKey});
@@ -29,14 +29,14 @@ export function createSettingsPanel({ initial, onChange, onOpen, onClose }) {
     el('setting-mute').checked=settings.musicMuted;el('setting-difficulty').value=settings.difficulty;el('setting-graphics').value=settings.graphicsQuality;
   }
   function change(next,keys=false){settings=next;render();if(keys)renderBindings();}
-  for(const [id,key] of sliders)el(`setting-${id}`).addEventListener('input',event=>change({...settings,[key]:Number(event.target.value)/100}));
-  el('setting-mute').addEventListener('change',event=>change({...settings,musicMuted:event.target.checked}));
+  for(const [id,key] of sliders)el(`setting-${id}`).addEventListener('input',event=>{change({...settings,[key]:Number(event.target.value)/100});if(id==='music'||id==='sfx')onAudioPreview(settings,id)});
+  el('setting-mute').addEventListener('change',event=>{change({...settings,musicMuted:event.target.checked});onAudioPreview(settings,'music')});
   el('setting-difficulty').addEventListener('change',event=>change({...settings,difficulty:event.target.value}));
   el('setting-graphics').addEventListener('change',event=>change({...settings,graphicsQuality:event.target.value}));
-  el('settings-reset').addEventListener('click',()=>{capturing=null;status.textContent='Wybrano ustawienia domyślne. Zapisz, aby je zastosować.';change(normalizeSettings({}),true)});
+  el('settings-reset').addEventListener('click',()=>{capturing=null;status.textContent='Wybrano ustawienia domyślne. Zapisz, aby je zastosować.';change(normalizeSettings({}),true);onAudioPreview(settings,'music')});
   function open(){if(opened)return;settings=normalizeSettings(committed);status.textContent='';render();renderBindings();opened=true;returnFocus=document.activeElement;modal.hidden=false;onOpen();el('settings-close').focus();}
   function showLexicon(){if(!opened)open();el('settings-view').hidden=true;el('lexicon-view').hidden=false;modal.setAttribute('aria-labelledby','lexicon-title');lexicon.open();}
-  function close(){if(!opened)return;opened=false;capturing=null;settings=normalizeSettings(committed);render();renderBindings();el('lexicon-view').hidden=true;el('settings-view').hidden=false;modal.setAttribute('aria-labelledby','settings-title');modal.hidden=true;onClose();if(returnFocus?.focus)returnFocus.focus();}
+  function close(){if(!opened)return;opened=false;capturing=null;settings=normalizeSettings(committed);onAudioPreview(settings,'restore');render();renderBindings();el('lexicon-view').hidden=true;el('settings-view').hidden=false;modal.setAttribute('aria-labelledby','settings-title');modal.hidden=true;onClose();if(returnFocus?.focus)returnFocus.focus();}
   function save(){if(!opened)return;committed=normalizeSettings(settings);onChange(committed);close();}
   el('lexicon-open').addEventListener('click',showLexicon);el('lexicon-close').addEventListener('click',close);
   el('settings-open').addEventListener('click',open);el('settings-close').addEventListener('click',close);el('settings-done').addEventListener('click',save);

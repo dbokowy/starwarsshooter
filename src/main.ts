@@ -1,5 +1,6 @@
 import { createLevelMusic } from './level-music.js';
 import { applyAudioLevels } from './audio-levels.js';
+import { createSfxPreview } from './sfx-preview.js';
 import './style.css';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -69,6 +70,7 @@ const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerH
 const listener = new AudioListener();
 camera.add(listener);
 scene.add(camera);
+const sfxPreview = createSfxPreview({ context: listener.context, createAudio: () => new THREE.Audio(listener) });
 const presentationKeyLight = new THREE.SpotLight(0xffffff, 0, 620, Math.PI / 5, 0.35, 1.1);
 const presentationFillLight = new THREE.PointLight(0xbfd7ff, 0, 520, 2);
 const presentationRimLight = new THREE.PointLight(0xffffff, 0, 520, 2);
@@ -549,6 +551,12 @@ function applyGameSettings(next = gameSettings, persist = true): void {
 }
 function setupSettings(): void {
   settingsPanel = createSettingsPanel({ initial: gameSettings,
+    onAudioPreview: (draft: typeof gameSettings, kind: string) => {
+      applyAudioLevels(listener, bgMusicEl, draft);
+      if (!draft.musicMuted && userInteracted && bgMusicEl.paused) playBackgroundMusic();
+      if (kind === 'restore' || draft.sfxVolume === 0) sfxPreview.stop();
+      else if (kind === 'sfx') void sfxPreview.play();
+    },
     onChange: (next: typeof gameSettings) => {
       const wasMuted = gameSettings.musicMuted;
       applyGameSettings(next);
@@ -681,6 +689,7 @@ async function init() {
   ]);
   audioLoader.load(`${ASSETS_PATH}/xwing_shots.mp3`, buffer => {
     player.setFireSound(buffer);
+    sfxPreview.setBuffer(buffer);
   });
   audioLoader.load(`${ASSETS_PATH}/tie-fighter-fire-1.mp3`, buffer => {
     enemyFireSound = buffer;
