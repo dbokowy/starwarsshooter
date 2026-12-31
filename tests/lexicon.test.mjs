@@ -2,6 +2,12 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { LEXICON_ENTRIES } from '../src/lexicon-data.js';
+import { TURBO_DURATION } from '../src/powerups.js';
+
+test('opis turbo podaje czas zgodny z mechaniką gry', () => {
+  const entry = LEXICON_ENTRIES.find(item => item.id === 'pickups');
+  assert.ok(entry.paragraphs.some(text => text.includes(`przez ${TURBO_DURATION} sekund`)));
+});
 
 test('encyklopedia obejmuje statki i kluczowe mechaniki obecne w grze', () => {
   const ids = new Set(LEXICON_ENTRIES.map(entry => entry.id));

@@ -34,16 +34,18 @@ test('pickups stay spaced and bounded, avoid unsafe locations and collect on a s
   assert.ok(blocked.system.items.every(item=>!item.active));
 });
 
-test('a single turbo charge lasts five seconds at the upgraded speed and pauses cleanly', () => {
+test('a single turbo charge lasts seven seconds at the upgraded speed and pauses cleanly', () => {
   const {system,player}=setup();
   assert.equal(system.activateTurbo(),false);
   for(let i=0;i<150;i++)tick(system,player,.1,2,1);
   const item=system.items.find(item=>item.kind==='turbo');player.position.copy(item.position);tick(system,player,.01,2,1);
   assert.equal(system.turbo.ready,true);assert.equal(system.activateTurbo(),true);assert.equal(system.turbo.ready,false);
-  assert.equal(TURBO_DURATION,5);assert.equal(system.turbo.remaining,5);assert.equal(TURBO_SPEED,675);
+  assert.equal(TURBO_DURATION,7);assert.equal(system.turbo.remaining,7);assert.equal(TURBO_SPEED,675);
   tick(system,player,1,2,1,false);assert.equal(system.turbo.remaining,TURBO_DURATION,'paused during cinematics/settings');
-  for(let i=0;i<49;i++)tick(system,player,.1,2,1);
-  assert.ok(system.turbo.remaining > 0, 'turbo remains active just before five seconds');
+  for(let i=0;i<50;i++)tick(system,player,.1,2,1);
+  assert.ok(Math.abs(system.turbo.remaining - 2) < 1e-8, 'two seconds remain after the previous five-second duration');
+  for(let i=0;i<19;i++)tick(system,player,.1,2,1);
+  assert.ok(system.turbo.remaining > 0, 'turbo remains active just before seven seconds');
   for(let i=0;i<2;i++)tick(system,player,.1,2,1);assert.equal(system.turbo.remaining,0);
   assert.equal(system.activateTurbo(),false);system.reset();assert.equal(system.turbo.ready,false);
 });
@@ -51,7 +53,7 @@ test('a single turbo charge lasts five seconds at the upgraded speed and pauses 
 test('a slow frame still consumes the actual turbo duration', () => {
   const {system,player}=setup();for(let i=0;i<150;i++)tick(system,player,.1,2,1);
   const item=system.items.find(item=>item.kind==='turbo');player.position.copy(item.position);tick(system,player,.01,2,1);
-  assert.equal(system.activateTurbo(),true);tick(system,player,5.2,2,1);assert.equal(system.turbo.remaining,0);
+  assert.equal(system.activateTurbo(),true);tick(system,player,7.2,2,1);assert.equal(system.turbo.remaining,0);
 });
 
 test('full-health ships cannot waste a shield pickup, and resetting clears the field', () => {
