@@ -491,3 +491,18 @@ test('wingman hits report the projectile contact point for impact feedback', () 
   assert.ok(contact,'the escort hits the target');
   assert.ok(contact.distanceTo(root.position)<=target.boundingRadius*1.2+1e-6,'contact lies on the swept projectile path near the target');
 });
+
+
+test('each destroyed escort reports its own position and velocity once for explosion debris', () => {
+  const player=new THREE.Object3D(), events=[];
+  const squad=createAlliedSquadron({scene:new THREE.Scene(),player,model:makeModel(),getTargets:()=>[],hitTarget:()=>{},
+    onDestroyed:(position,velocity)=>events.push({position,velocity})});
+  squad.setEncounter(2,3);
+  for(let i=0;i<100;i++){player.position.z-=1;squad.update(.03,i*.03);}
+  const [first,second]=squad.getCombatRoots(); const expected=first.position.clone();
+  squad.takeDamage(first,1000); squad.takeDamage(first,1000);
+  assert.equal(events.length,1); assert.ok(events[0].position.distanceTo(expected)<1e-8);
+  assert.ok(events[0].velocity?.isVector3); assert.ok(events[0].velocity.length()>0);
+  const snapshot=events[0].velocity.clone(); squad.takeDamage(second,1000);
+  assert.equal(events.length,2); assert.ok(events[0].velocity.distanceTo(snapshot)<1e-8);
+});

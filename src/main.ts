@@ -182,7 +182,6 @@ const capitalDefense = createCapitalDefense({
   onFighterHit: (craft: any) => {
     if (craft.kind === 'player') { if (!immortal && gameStarted) handlePlayerDestroyed(); }
     else if (craft.kind === 'ally') {
-      explosions.trigger(craft.root.position, 13);
       alliedSquadron?.takeDamage(craft.root, 1000);
     } else {
       const type = enemies.destroyEnemyByRoot(craft.root);
@@ -197,6 +196,7 @@ const capitalDefense = createCapitalDefense({
 });
 const prevPlayerPos = new THREE.Vector3();
 const playerDrift = new THREE.Vector3();
+const lastPlayerVelocity = new THREE.Vector3();
 const tmpCamOffset = new THREE.Vector3();
 const tmpLookTarget = new THREE.Vector3();
 const tmpFlightLookTarget = new THREE.Vector3();
@@ -803,7 +803,7 @@ function update() {
   player.updateModelSway(elapsed, delta);
   if (introWasActive) playerDrift.set(0, 0, 0);
   else playerDrift.copy(player.root.position).sub(prevPlayerPos);
-  const playerVelocity = playerDrift.clone().divideScalar(Math.max(delta, 0.0001));
+  const playerVelocity = lastPlayerVelocity.copy(playerDrift).divideScalar(Math.max(delta, 0.0001));
   const playerForward = new THREE.Vector3(0, 0, -1).applyQuaternion(player.root.quaternion).normalize();
   spaceDust.update(delta, player.root.position, playerVelocity, playerForward);
   starfield.update(delta, playerDrift);
@@ -1118,7 +1118,11 @@ function ensureAlliedSquadron(): void {
     getTargets: () => enemies.getAllyTargets(),
     hitTarget: (target: THREE.Object3D, _pilot: number, impact: THREE.Vector3) => enemies.hitByAlly(target, onEnemyDestroyed, impact),
     createEffects: (root: THREE.Object3D) => player.createAlliedEffects(root),
-    camera, onStatusChange: updateAllyIcons
+    camera, onStatusChange: updateAllyIcons,
+    onDestroyed: (position: THREE.Vector3, velocity: THREE.Vector3) => {
+      explosions.trigger(position, 13);
+      explosionDebris.spawn(position, 8, velocity, 'x-wing');
+    }
   });
 }
 
@@ -1452,6 +1456,7 @@ function bindExtraDebugControls(): void {
 function handlePlayerDestroyed(skipExplosion: boolean = false): void {
   if (freeFlight || !gameStarted || !lives.lose()) return;
   const retryLevel = level, retryWave = wave;
+  explosionDebris.spawn(player.root.position, player.collisionRadius, lastPlayerVelocity, 'x-wing');
   updateLivesHud();
   cancelLevelIntro();
   resetPowerups();

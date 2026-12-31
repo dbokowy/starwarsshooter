@@ -2,7 +2,7 @@
 
 // A small, purely decorative pool. Assets come from the battlefield cache.
 export function createExplosionDebris({ scene, getModel, mobile = false, random = Math.random, onError = console.warn }) {
-  const keys = ['tie-wing', 'debris-plating', 'textured-field'];
+  const keys = ['tie-wing', 'x-wing', 'debris-plating', 'textured-field'];
   const group = new THREE.Group(); group.name = 'explosion-debris';
   group.userData.playerCollision = false; group.visible = false; scene.add(group);
   const maxBursts = mobile ? 5 : 8, maxPieces = maxBursts * 4;
@@ -41,12 +41,12 @@ export function createExplosionDebris({ scene, getModel, mobile = false, random 
     }).catch(error => { onError('Could not load explosion debris:', error); }).finally(() => { loading = null; });
     return loading;
   }
-  function spawn(position, radius, inheritedVelocity) {
+  function spawn(position, radius, inheritedVelocity, fighter = 'tie-wing') {
     if (!position || !(radius > 0)) return;
     void preload();
     while (pieces.length + 4 > maxPieces) pieces.splice(0, 4);
     const sourceVelocity = inheritedVelocity?.isVector3 ? inheritedVelocity : null;
-    const order = ['tie-wing', 'debris-plating', 'debris-plating', 'textured-field'];
+    const order = [fighter === 'x-wing' ? 'x-wing' : 'tie-wing', 'debris-plating', 'debris-plating', 'textured-field'];
     order.forEach((key, i) => {
       const angle = random() * Math.PI * 2 + i * Math.PI * .5;
       const vertical = (random() - .5) * .8;

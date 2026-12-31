@@ -186,7 +186,7 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
       ship.effects?.reset?.();
       for (const shot of shots) if (shot.owner === index) { shot.mesh.visible = false; shot.target = null; }
       updateInstances();
-      onDestroyed(ship.root.position.clone());
+      onDestroyed(ship.root.position.clone(), ship.velocity.clone());
     }
     onStatusChange(getStatus());
     return true;
