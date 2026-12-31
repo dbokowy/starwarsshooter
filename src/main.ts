@@ -41,6 +41,7 @@ import { getAllyEdgeIndicator, isAllyBehindPlayer } from './ally-indicators.js';
 import { createDebugActions } from './debug-actions.js';
 import { loadSettings, saveSettings, normalizeSettings, difficultySpread, cruiserAimMultiplier } from './game-settings.js';
 import { createSettingsPanel } from './settings-panel.js';
+import { graphicsProfile } from './graphics-quality.js';
 import { createPausableScheduler } from './pausable-scheduler.js';
 import { setElectricEffectsEnabled } from './electric-damage.js';
 import { Hud } from './hud.js';
@@ -528,6 +529,9 @@ function renderWithLighting(): void {
 }
 function applyGameSettings(next = gameSettings, persist = true): void {
   gameSettings = normalizeSettings(next);
+  const profile = graphicsProfile(gameSettings.graphicsQuality);
+  renderer.setPixelRatio((IS_MOBILE ? 1 : Math.min(2, window.devicePixelRatio || 1)) * profile.resolution);
+  debrisController.setQuality(gameSettings.graphicsQuality);
   inputController.setBindings(gameSettings.bindings);
   enemies.setAimSpread(difficultySpread(gameSettings.difficulty));
   enemies.setDifficulty(gameSettings.difficulty);

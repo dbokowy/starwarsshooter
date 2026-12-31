@@ -14,6 +14,7 @@ import { createEngineMalfunction } from './player-engine-malfunction.js';
 import { createEnemyImpact } from './combat-feedback.js';
 import { applyAimSpread } from './enemy-aim.js';
 import { createStatusMark } from './ship-identification.js';
+import { batchStaticEnemyMeshes } from './enemy-batching.js';
 
 type EnemyShip = {
   type: EnemyType;
@@ -1136,6 +1137,7 @@ export class EnemySquadron {
     const scale = maxDim > 0 ? archetype.sizeTarget / maxDim : 1;
     model.scene.scale.setScalar(scale);
     this.brightenModel(model.scene, type);
+    batchStaticEnemyMeshes(model.scene, model.animations);
 
     const scaledSize = size.multiplyScalar(scale);
     return { scene: model.scene, animations: model.animations, size: scaledSize };

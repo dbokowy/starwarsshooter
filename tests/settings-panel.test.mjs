@@ -72,3 +72,13 @@ test('external settings changes remain the saved baseline when an edit is cancel
     assert.equal(p.nodes['setting-music'].value,'20');assert.equal(p.nodes['setting-mute'].checked,true);assert.equal(p.applied.length,0);
   }finally{p.restore()}
 });
+
+test('graphics quality is a saved setting and cancelled edits do not apply',()=>{
+  const p=setup();try {
+    p.click('settings-open'); assert.equal(p.nodes['setting-graphics'].value,'high');
+    p.nodes['setting-graphics'].value='low'; p.nodes['setting-graphics'].dispatch('change'); p.click('settings-close');
+    p.click('settings-open'); assert.equal(p.nodes['setting-graphics'].value,'high');
+    p.nodes['setting-graphics'].value='medium'; p.nodes['setting-graphics'].dispatch('change'); p.click('settings-done');
+    assert.equal(p.applied[0].graphicsQuality,'medium');
+  }finally{p.restore()}
+});

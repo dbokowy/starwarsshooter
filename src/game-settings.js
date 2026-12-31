@@ -52,7 +52,7 @@ export function normalizeSettings(input={}) {
   }
   return {musicVolume:clamp(input.musicVolume,.7,0,1),sfxVolume:clamp(input.sfxVolume,1,0,1),
     brightness:clamp(input.brightness,1,.5,1.5),lighting:clamp(input.lighting,1,.4,1.6),
-    difficulty:['easy','normal','hard'].includes(input.difficulty)?input.difficulty:'normal',musicMuted:input.musicMuted===true,bindingsVersion:2,bindings};
+    difficulty:['easy','normal','hard'].includes(input.difficulty)?input.difficulty:'normal',graphicsQuality:['high','medium','low'].includes(input.graphicsQuality)?input.graphicsQuality:'high',musicMuted:input.musicMuted===true,bindingsVersion:2,bindings};
 }
 export function assignKey(settings, action, code) {
   if (!(action in DEFAULT_BINDINGS) || !validCode(code)) return {ok:false,reason:'Ten klawisz jest zarezerwowany lub nieobsługiwany.'};

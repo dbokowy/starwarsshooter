@@ -26,12 +26,13 @@ export function createSettingsPanel({ initial, onChange, onOpen, onClose }) {
   }
   function render() {
     for (const [id,key] of sliders) {const value=Math.round(settings[key]*100);el(`setting-${id}`).value=String(value);el(`setting-${id}-value`).textContent=`${value}%`;}
-    el('setting-mute').checked=settings.musicMuted;el('setting-difficulty').value=settings.difficulty;
+    el('setting-mute').checked=settings.musicMuted;el('setting-difficulty').value=settings.difficulty;el('setting-graphics').value=settings.graphicsQuality;
   }
   function change(next,keys=false){settings=next;render();if(keys)renderBindings();}
   for(const [id,key] of sliders)el(`setting-${id}`).addEventListener('input',event=>change({...settings,[key]:Number(event.target.value)/100}));
   el('setting-mute').addEventListener('change',event=>change({...settings,musicMuted:event.target.checked}));
   el('setting-difficulty').addEventListener('change',event=>change({...settings,difficulty:event.target.value}));
+  el('setting-graphics').addEventListener('change',event=>change({...settings,graphicsQuality:event.target.value}));
   el('settings-reset').addEventListener('click',()=>{capturing=null;status.textContent='Wybrano ustawienia domyślne. Zapisz, aby je zastosować.';change(normalizeSettings({}),true)});
   function open(){if(opened)return;settings=normalizeSettings(committed);status.textContent='';render();renderBindings();opened=true;returnFocus=document.activeElement;modal.hidden=false;onOpen();el('settings-close').focus();}
   function showLexicon(){if(!opened)open();el('settings-view').hidden=true;el('lexicon-view').hidden=false;modal.setAttribute('aria-labelledby','lexicon-title');lexicon.open();}
