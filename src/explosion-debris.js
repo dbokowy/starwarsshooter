@@ -1,13 +1,14 @@
 ﻿import * as THREE from 'three';
 
 // A small, purely decorative pool. Assets come from the battlefield cache.
-export function createExplosionDebris({ scene, getModel, mobile = false, random = Math.random, onError = console.warn }) {
-  const keys = ['tie-wing', 'x-wing', 'cockpit-console', 'maneuvering-thruster', 'debris-plating', 'textured-field'];
+export function createExplosionDebris({ scene, getModel, camera = null, mobile = false, random = Math.random, onError = console.warn }) {
+  const keys = ['tie-wing', 'x-wing', 'cockpit-console', 'maneuvering-thruster', 'debris-plating', 'armor-shard', 'avionics-box', 'debris-girder'];
   const group = new THREE.Group(); group.name = 'explosion-debris';
   group.userData.playerCollision = false; group.visible = false; scene.add(group);
-  const maxBursts = mobile ? 5 : 8, maxPieces = maxBursts * 4;
+  const maxBursts = mobile ? 5 : 8, piecesPerBurst = 6, maxPieces = maxBursts * piecesPerBurst;
   const pieces = [], fleets = new Map();
   const matrix = new THREE.Matrix4(), final = new THREE.Matrix4(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3();
+  const frustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4(), bounds = new THREE.Sphere();
   let loading = null;
 
   function createFleet(key, root) {
@@ -44,22 +45,31 @@ export function createExplosionDebris({ scene, getModel, mobile = false, random 
   function spawn(position, radius, inheritedVelocity, fighter = 'tie-wing') {
     if (!position || !(radius > 0)) return;
     void preload();
-    while (pieces.length + 4 > maxPieces) pieces.splice(0, 4);
-    const sourceVelocity = inheritedVelocity?.isVector3 ? inheritedVelocity : null;
+    while (pieces.length + piecesPerBurst > maxPieces) pieces.splice(0, piecesPerBurst);
+    // Carry a little momentum from the ship without pulling the entire burst
+    // in the same direction, even when the ship was moving very fast.
+    const sourceVelocity = inheritedVelocity?.isVector3
+      ? inheritedVelocity.clone().multiplyScalar(.12).clampLength(0, radius * .6) : null;
     const isXWing = fighter === 'x-wing';
-    const order = isXWing ? ['x-wing', 'cockpit-console', 'maneuvering-thruster', 'textured-field'] :
-      ['tie-wing', 'debris-plating', 'debris-plating', 'textured-field'];
+    const order = isXWing ? ['x-wing', 'cockpit-console', 'maneuvering-thruster', 'debris-plating', 'armor-shard', 'avionics-box'] :
+      fighter === 'generic' ? ['cockpit-console', 'debris-girder', 'maneuvering-thruster', 'debris-plating', 'armor-shard', 'avionics-box'] :
+      ['tie-wing', 'debris-girder', 'maneuvering-thruster', 'debris-plating', 'armor-shard', 'avionics-box'];
+    const phase = random() * Math.PI * 2;
+    const burstTilt = new THREE.Euler((random() - .5) * 1.6, 0, (random() - .5) * 1.6);
     order.forEach((key, i) => {
-      const angle = random() * Math.PI * 2 + i * Math.PI * .5;
-      const vertical = (random() - .5) * .8;
-      const direction = new THREE.Vector3(Math.cos(angle), vertical, Math.sin(angle)).normalize();
-      const size = radius * (i === 3 ? 1.6 : .45 + random() * .35);
+      // A stratified sphere spreads even a small burst above and below as well
+      // as to its sides; each fragment moves and tumbles independently.
+      const vertical = 1 - 2 * (i + .5) / piecesPerBurst;
+      const horizontal = Math.sqrt(1 - vertical * vertical);
+      const angle = phase + i * Math.PI * (3 - Math.sqrt(5));
+      const direction = new THREE.Vector3(Math.cos(angle) * horizontal, vertical, Math.sin(angle) * horizontal).applyEuler(burstTilt);
+      const size = radius * (i === 0 ? .44 + random() * .22 : .16 + random() * .28);
       const location = position.clone().addScaledVector(direction, radius * (.15 + random() * .3));
-      const velocity = direction.clone().multiplyScalar(radius * (.22 + random() * .2) * (isXWing ? 1.8 : 1));
-      if (sourceVelocity) velocity.addScaledVector(sourceVelocity, .12);
+      const velocity = direction.clone().multiplyScalar(radius * (3.8 + random() * 2.7));
+      if (sourceVelocity) velocity.add(sourceVelocity);
       pieces.push({ key, position: location, velocity, size, age: 0, life: 9 + random() * 4,
         rotation: new THREE.Euler(random() * Math.PI, random() * Math.PI, random() * Math.PI),
-        spin: new THREE.Vector3((random()-.5)*.8, (random()-.5)*.8, (random()-.5)*.8) });
+        spin: new THREE.Vector3((random()-.5)*4, (random()-.5)*4, (random()-.5)*4) });
     });
   }
   function update(delta) {
@@ -70,10 +80,18 @@ export function createExplosionDebris({ scene, getModel, mobile = false, random 
       item.position.addScaledVector(item.velocity, dt);
       item.rotation.x += item.spin.x * dt; item.rotation.y += item.spin.y * dt; item.rotation.z += item.spin.z * dt;
     }
+    if (camera) {
+      camera.updateWorldMatrix(true, false);
+      frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    }
     for (const [key, fleet] of fleets) {
       let count = 0;
       for (const item of pieces) {
         if (item.key !== key || count >= maxBursts * 2) continue;
+        if (camera) {
+          bounds.center.copy(item.position); bounds.radius = item.size;
+          if (!frustum.intersectsSphere(bounds)) continue;
+        }
         rotation.setFromEuler(item.rotation);
         const fade = Math.min(1, (item.life - item.age) / 1.5);
         scale.setScalar(item.size * fade); matrix.compose(item.position, rotation, scale);
@@ -85,4 +103,17 @@ export function createExplosionDebris({ scene, getModel, mobile = false, random 
   }
   function clear() { pieces.length = 0; for (const fleet of fleets.values()) fleet.mesh.count = 0; group.visible = false; }
   return { group, pieces, preload, spawn, update, clear };
+}
+
+// Background fighters are decorative; avoid spending the fragment budget on
+// distant dogfights while keeping their existing explosion effects.
+export function createBackgroundFighterExplosion({ camera, explosions, debris, maxDistance = 1800 }) {
+  const cameraPosition = new THREE.Vector3();
+  return (position, side, velocity) => {
+    explosions.trigger(position, 13);
+    camera.getWorldPosition(cameraPosition);
+    if (cameraPosition.distanceToSquared(position) <= maxDistance * maxDistance) {
+      debris.spawn(position, 8, velocity, side === 'rebel' ? 'x-wing' : 'tie-wing');
+    }
+  };
 }

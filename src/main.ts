@@ -32,7 +32,7 @@ import { createBackgroundBattle, createImperialCapitalShips, createRebelCapitalS
 import { capitalFleetSpeed, createCapitalFleetMotion } from './capital-fleet-motion.js';
 import { createAmbientSquadrons } from './ambient-squadrons.js';
 import { createDebrisController, createDebrisProjectileHit } from './debris-field.js';
-import { createExplosionDebris } from './explosion-debris.js';
+import { createExplosionDebris, createBackgroundFighterExplosion } from './explosion-debris.js';
 import { createDestroyedCapitalController } from './destroyed-capital.js';
 import { createWreckEnemyCollisions } from './wreck-encounter.js';
 import { createNebulaBackdrop } from './nebula-backdrop.js';
@@ -94,7 +94,7 @@ const gestureEvents = ['pointerdown', 'touchstart', 'touchend', 'click'];
 
 const player = new PlayerController(loader, scene, PLAYER_CONFIG, PLAY_AREA, listener);
 const debrisController = createDebrisController({ loader: new GLTFLoader(), scene, player: player.root, camera, assetPath: ASSETS_PATH, mobile: IS_MOBILE });
-const explosionDebris = createExplosionDebris({ scene, getModel: debrisController.getModel, mobile: IS_MOBILE });
+const explosionDebris = createExplosionDebris({ scene, camera, getModel: debrisController.getModel, mobile: IS_MOBILE });
 const destroyedCapital = createDestroyedCapitalController({ loader: new GLTFLoader(), scene, player: player.root, assetPath: ASSETS_PATH, mobile: IS_MOBILE });
 const wreckEnemyCollisions = createWreckEnemyCollisions();
 const hitBattlefieldWreck = (from: THREE.Vector3, to: THREE.Vector3, radius = 0): boolean =>
@@ -147,7 +147,7 @@ const hitPlayerDebris = createDebrisProjectileHit({
   onDestroy: (item: any) => explosions.trigger(item.position, Math.min(80, Math.max(6, item.size * .7)))
 });
 const enemies = new EnemySquadron(loader, scene, ASSETS_PATH, explosions, IS_MOBILE,
-  (position, radius, velocity) => explosionDebris.spawn(position, radius, velocity));
+  (position, radius, velocity, type) => explosionDebris.spawn(position, radius, velocity, type === EnemyType.Shuttle ? 'generic' : 'tie-wing'));
 const cruiserWarning = document.getElementById('cruiser-warning') as HTMLElement | null;
 const cruiserAttack = createCruiserAttack({
   scene, player: player.root, getDestroyer: () => destroyer, getAsteroids: () => asteroids,
@@ -1848,7 +1848,7 @@ function loadBackgroundBattle(): void {
     backgroundBattle = createBackgroundBattle({ xwing: player.model!, tie: tie.scene, frigate: frigate.scene, mobile: IS_MOBILE,
       player: player.root, camera,
       createEffects: (roots: THREE.Object3D[], group: THREE.Object3D, frame: THREE.Matrix4) => player.createBackgroundEffects(roots, group, frame),
-      onFighterDestroyed: (position: THREE.Vector3) => explosions.trigger(position, 13)
+      onFighterDestroyed: createBackgroundFighterExplosion({ camera, explosions, debris: explosionDebris })
     });
     scene.add(backgroundBattle.group);
     backgroundBattle.capitalShips.forEach((ship: any, i: number) => capitalMotion.register({ id: `frigate-${i}`,
@@ -1930,7 +1930,7 @@ function setLevelEnvironment(nextLevel: number): void {
   if (capitalFire) { capitalFire.group.visible = level === 2; if (level === 2) capitalFire.reset(); }
   if (level === 2 && !ambientSquadrons) {
     ambientSquadrons = createAmbientSquadrons({ player: player.root, camera, getStation: () => deathStar?.position,
-      onFighterDestroyed: (position: THREE.Vector3) => explosions.trigger(position, 13) });
+      onFighterDestroyed: createBackgroundFighterExplosion({ camera, explosions, debris: explosionDebris }) });
     scene.add(ambientSquadrons.group);
   }
   if (ambientSquadrons) {

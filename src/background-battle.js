@@ -385,7 +385,7 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
     if (!fighter.alive) return;
     flightTrails.clear(fighter);
     fighter.alive = false; fighter.root.visible = false; fighter.respawnAt = time + 6;
-    if (showExplosion) onFighterDestroyed(fighter.position.clone(), fighter.side);
+    if (showExplosion) onFighterDestroyed(fighter.position.clone(), fighter.side, fighter.velocity.clone());
   }
   function hitPlayerBullets(bullets, delta) {
     if (!group.visible) return 0;

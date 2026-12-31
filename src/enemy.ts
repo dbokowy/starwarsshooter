@@ -223,7 +223,7 @@ export class EnemySquadron {
     private readonly assetsPath: string,
     private readonly explosions: ExplosionManager,
     isMobile: boolean,
-    private readonly onDestructionDebris: (position: THREE.Vector3, radius: number, velocity?: THREE.Vector3) => void = () => {}
+    private readonly onDestructionDebris: (position: THREE.Vector3, radius: number, velocity?: THREE.Vector3, type?: EnemyType) => void = () => {}
   ) {
     this.hitboxMultiplier = isMobile ? 0.6 : 0.3;
   }
@@ -973,7 +973,7 @@ export class EnemySquadron {
     this.damageSmoke?.remove(enemy);
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(enemy.root.quaternion);
     this.explosions.trigger(enemy.root.position, enemy.boundingRadius * 1.6, forward, { brightCloud: true });
-    this.onDestructionDebris(enemy.root.position, enemy.boundingRadius, enemy.velocity);
+    this.onDestructionDebris(enemy.root.position, enemy.boundingRadius, enemy.velocity, enemy.type);
     this.scene.remove(enemy.root);
   }
 

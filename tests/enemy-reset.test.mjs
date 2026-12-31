@@ -519,11 +519,11 @@ test('active fighters start shared smoke only below half hull health and clear i
 test('destroying an active enemy reports its position, scale and motion to the debris effect', async () => {
   const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});
   try {
-    const {EnemySquadron}=await server.ssrLoadModule('/src/enemy.ts');const scene=new THREE.Scene(),events=[];
-    const squad=new EnemySquadron({},scene,'',{trigger(){}},false,(position,radius,velocity)=>events.push({position:position.clone(),radius,velocity:velocity.clone()}));
+    const {EnemySquadron,EnemyType}=await server.ssrLoadModule('/src/enemy.ts');const scene=new THREE.Scene(),events=[];
+    const squad=new EnemySquadron({},scene,'',{trigger(){}},false,(position,radius,velocity,type)=>events.push({position:position.clone(),radius,velocity:velocity.clone(),type}));
     const root=new THREE.Group(),velocity=new THREE.Vector3(2,3,-4);root.position.set(12,45,-120);scene.add(root);
-    squad.destroyEnemy({root,boundingRadius:7,velocity});
-    assert.equal(events.length,1);assert.deepEqual(events[0].position.toArray(),[12,45,-120]);assert.equal(events[0].radius,7);assert.deepEqual(events[0].velocity.toArray(),[2,3,-4]);
+    squad.destroyEnemy({root,boundingRadius:7,velocity,type:EnemyType.Shuttle});
+    assert.equal(events.length,1);assert.deepEqual(events[0].position.toArray(),[12,45,-120]);assert.equal(events[0].radius,7);assert.deepEqual(events[0].velocity.toArray(),[2,3,-4]);assert.equal(events[0].type,EnemyType.Shuttle);
   } finally {await server.close();}
 });
 
