@@ -12,6 +12,9 @@
     <span class="player-lives-label">ŻYCIA</span>
     <span class="player-lives-icons" aria-hidden="true"><span class="ally-icon life-icon"></span><span class="ally-icon life-icon"></span><span class="ally-icon life-icon"></span></span>
   </div>
+  <div id="torpedo-hud" class="torpedo-hud" role="status" aria-live="polite" aria-label="Torpedy: 2 z 2" hidden>
+    <img class="torpedo-icon" src="./assets/torpedo.svg" alt="" aria-hidden="true"><img class="torpedo-icon" src="./assets/torpedo.svg" alt="" aria-hidden="true">
+  </div>
   <div id="enemy-presentation-caption" class="cruiser-warning enemy-presentation-caption" role="status" aria-live="polite" hidden>
     <span class="enemy-presentation-kicker">NOWA WROGA JEDNOSTKA</span>
     <span id="enemy-presentation-name" class="enemy-presentation-name"></span>
@@ -63,9 +66,6 @@
       <div id="turbo-hud" class="turbo-hud" role="status" aria-live="polite">
         <span class="turbo-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13.5 2 5 13h6l-1 9 9-12h-6z"/></svg></span><span class="sr-only">Turbo: <b id="turbo-state">BRAK ŁADUNKU</b></span><kbd id="turbo-key">F</kbd>
         <span class="turbo-meter" aria-hidden="true"><span id="turbo-meter-fill"></span></span>
-      </div>
-      <div id="torpedo-hud" class="torpedo-hud" role="status" aria-live="polite" hidden>
-        <span>TORPEDY P-07 <b id="torpedo-count">2 / 2</b></span><kbd id="torpedo-key">R</kbd><span id="torpedo-lock">SZUKAJ CELU</span>
       </div>
     </div>
     <div class="bar bar-shield">
@@ -134,6 +134,7 @@
       <button id="debug-damage-ally" class="toggle-btn">Uszkodź skrzydłowego</button>
       <button id="debug-renew-allies" class="toggle-btn">Odnów asystę</button>
       <button id="debug-damage-enemy" class="toggle-btn">Traf pierwszego wroga</button>
+      <button id="debug-reset-torpedoes" class="toggle-btn">Uzupełnij torpedy</button>
     </div>
     <div class="debug-group" aria-label="Efekty">
       <button id="debug-electric" class="toggle-btn active" aria-pressed="true">Wyładowania: ON</button>

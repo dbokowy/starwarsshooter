@@ -1,6 +1,10 @@
 // Debug actions call the same damage and wave-renewal paths as normal play.
-export function createDebugActions({ player, maxHealth, getLevel, getWave, getAllies, getEnemies, damagePlayer, onEnemyDestroyed }) {
+export function createDebugActions({ player, maxHealth, getLevel, getWave, getAllies, getEnemies, damagePlayer, onEnemyDestroyed, torpedoes, onTorpedoesChanged = () => {} }) {
   return {
+    resetTorpedoes() {
+      if (getLevel() !== 2 || player.isDestroyed() || !torpedoes) return false;
+      torpedoes.setCount(2); onTorpedoesChanged(); return true;
+    },
     damagePlayer() { if (player.isDestroyed()) return false; damagePlayer(maxHealth * .25); return true; },
     healPlayer() { if (player.isDestroyed()) return false; player.fullyHeal(); return true; },
     damageAlly() {

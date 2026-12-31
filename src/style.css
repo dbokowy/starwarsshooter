@@ -1087,11 +1087,14 @@ canvas { filter: brightness(var(--scene-brightness, 1)); }
 body.roll-blur canvas { filter: brightness(var(--scene-brightness, 1)) blur(1.4px) saturate(1.2); }
 body.turbo-active canvas { filter: brightness(var(--scene-brightness, 1)) blur(2px) saturate(1.25); }
 .turbo-hud { display: flex; align-items: center; gap: 7px; margin-top: 9px; color: #76909d; font: 600 10px/1.2 sans-serif; letter-spacing: .1em; }
-.torpedo-hud { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: #a4d8ed; font: 600 10px/1.2 sans-serif; letter-spacing: .08em; }
+.torpedo-hud { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(24px, env(safe-area-inset-bottom)); z-index: 12;
+  display: flex; align-items: center; gap: 7px; padding: 7px 10px; pointer-events: none;
+  border-right: 2px solid #7ecfff; border-radius: 6px; background: rgba(6, 12, 22, .62); }
 .torpedo-hud[hidden], .mobile-torpedo[hidden] { display: none; }
-.torpedo-hud b { color: #d3f1ff; }
-.torpedo-hud kbd { border: 1px solid #4d849c; border-radius: 3px; padding: 2px 5px; font: 700 10px sans-serif; }
-.torpedo-hud.locked #torpedo-lock { color: #ff7770; }
+.torpedo-icon { display: block; width: 18px; height: 36px; filter: drop-shadow(0 0 6px rgba(94,203,255,.5)); transition: filter .35s ease; }
+.torpedo-icon.empty { filter: none; }
+@media (max-width: 900px) { .torpedo-hud { bottom: 175px; } }
+@media (max-width: 640px) { .torpedo-hud { bottom: max(12px, env(safe-area-inset-bottom)); } }
 .mobile-torpedo { min-height: 36px; border: 1px solid #5ecbff; border-radius: 12px; color: #c9efff; background: rgba(5, 24, 38, .9); font: 700 11px sans-serif; }
 .mobile-torpedo:disabled { opacity: .4; }
 .turbo-hud b { font-weight: 700; }
@@ -1241,8 +1244,10 @@ body.is-touch #hud {
   top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
   width: min(250px, calc(100vw - 200px)); transform: none; gap: 5px;
 }
-body.is-touch .torpedo-hud { flex-wrap: wrap; gap: 3px 6px; font-size: 9px; letter-spacing: .03em; }
-body.is-touch .torpedo-hud kbd { display: none; }
+body.is-touch .torpedo-hud { right: max(8px, env(safe-area-inset-right));
+  bottom: calc(var(--touch-button-size) + var(--touch-button-size) + 108px + max(8px, env(safe-area-inset-bottom)));
+  gap: 5px; padding: 5px 7px; }
+body.is-touch .torpedo-icon { width: 15px; height: 30px; filter: none; }
 body.is-touch .enemy-icons {
   top: calc(max(8px, env(safe-area-inset-top)) + 95px); left: max(8px, env(safe-area-inset-left));
   max-width: min(48vw, 320px);

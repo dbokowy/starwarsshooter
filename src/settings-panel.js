@@ -10,7 +10,7 @@ export function createSettingsPanel({ initial, onChange, onOpen, onClose }) {
   const sliders=[['music','musicVolume'],['sfx','sfxVolume'],['brightness','brightness'],['lighting','lighting']];
   function updateHelp() {
     const pair=(a,b)=>`${labelKey(settings.bindings[a]?.[0])} / ${labelKey(settings.bindings[b]?.[0])}`;
-    for (const [id,text] of [['help-pitch',pair('pitchUp','pitchDown')],['help-yaw',pair('yawLeft','yawRight')],['help-boost',labelKey(settings.bindings.boost?.[0])],['help-turbo',labelKey(settings.bindings.turbo?.[0])],['turbo-key',labelKey(settings.bindings.turbo?.[0])],['help-torpedo',labelKey(settings.bindings.torpedo?.[0])],['torpedo-key',labelKey(settings.bindings.torpedo?.[0])],['help-roll',pair('rollLeft','rollRight')]]) { const node=el(id);if(node)node.textContent=text; }
+    for (const [id,text] of [['help-pitch',pair('pitchUp','pitchDown')],['help-yaw',pair('yawLeft','yawRight')],['help-boost',labelKey(settings.bindings.boost?.[0])],['help-turbo',labelKey(settings.bindings.turbo?.[0])],['turbo-key',labelKey(settings.bindings.turbo?.[0])],['help-torpedo',labelKey(settings.bindings.torpedo?.[0])],['help-roll',pair('rollLeft','rollRight')]]) { const node=el(id);if(node)node.textContent=text; }
   }
   function renderBindings() {
     list.replaceChildren();

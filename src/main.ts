@@ -19,6 +19,7 @@ import { getLevelTwoLoadingTip, LEVEL_TWO_MIN_LOADING_MS, prepareLevelAssets } f
 import { isEnemyPresentation, renderWithoutFrozenCombat } from './presentation-visibility.js';
 import { createPowerups, TURBO_DURATION } from './powerups.js';
 import { createTorpedoSystem } from './torpedoes.js';
+import { updateTorpedoAmmoHud } from './torpedo-hud.js';
 import { createTorpedoPreloader } from './torpedo-preload.js';
 import { loadP07 } from './p07-asset.mjs';
 import { segmentHitsSphere } from './swept-sphere.js';
@@ -363,6 +364,8 @@ const resultRetryBtn = document.getElementById('result-retry') as HTMLButtonElem
 const resultCampaignBtn = document.getElementById('result-campaign') as HTMLButtonElement | null;
 const livesPanel = document.getElementById('player-lives');
 const lifeIcons = Array.from(document.querySelectorAll<HTMLElement>('#player-lives .life-icon'));
+const torpedoPanel = document.getElementById('torpedo-hud');
+const torpedoIcons = Array.from(document.querySelectorAll<HTMLElement>('#torpedo-hud .torpedo-icon'));
 const lives = createLives();
 function updateLivesHud(): void {
   lifeIcons.forEach((icon, index) => icon.classList.toggle('down', index >= lives.remaining));
@@ -472,14 +475,9 @@ function fireTorpedo(): void {
   if (torpedoes.fire()) updateTorpedoHud();
 }
 function updateTorpedoHud(): void {
-  const panel = document.getElementById('torpedo-hud');
-  const count = document.getElementById('torpedo-count');
-  const label = document.getElementById('torpedo-lock');
   const mobile = document.getElementById('mobile-torpedo') as HTMLButtonElement | null;
   const locked = !!torpedoes.lock && torpedoes.count > 0 && torpedoes.ready;
-  if (panel) { panel.hidden = level !== 2; panel.classList.toggle('locked', locked); }
-  if (count) count.textContent = `${torpedoes.count} / 2`;
-  if (label) label.textContent = !torpedoes.ready ? 'ŁADOWANIE' : !torpedoes.count ? 'BRAK AMUNICJI' : locked ? 'CEL NAMIERZONY' : 'SZUKAJ CELU';
+  updateTorpedoAmmoHud({ panel: torpedoPanel, icons: torpedoIcons, level, count: torpedoes.count, assetPath: ASSETS_PATH });
   if (mobile) { mobile.hidden = level !== 2; mobile.disabled = !locked || !gameStarted || isWavePresentation(); }
   crosshairEl?.classList.toggle('torpedo-locked', locked);
 }
@@ -1400,7 +1398,8 @@ async function jumpToDebugWave(requested: number): Promise<boolean> {
 function bindExtraDebugControls(): void {
   const actions = createDebugActions({ player, maxHealth: PLAYER_CONFIG.maxHealth, getLevel: () => level, getWave: () => wave,
     getAllies: () => alliedSquadron, getEnemies: () => enemies, onEnemyDestroyed,
-    damagePlayer: (damage: number) => { if (!freeFlight && player.takeDamage(damage)) handlePlayerDestroyed(); } });
+    damagePlayer: (damage: number) => { if (!freeFlight && player.takeDamage(damage)) handlePlayerDestroyed(); },
+    torpedoes, onTorpedoesChanged: updateTorpedoHud });
   const bindAction = (id: string, action: () => boolean, success: string, unavailable: string) => {
     document.getElementById(id)?.addEventListener('click', () => {
       if (!gameStarted) { setDebugFeedback('Najpierw rozpocznij grę.'); return; }
@@ -1412,6 +1411,7 @@ function bindExtraDebugControls(): void {
   bindAction('debug-damage-ally', actions.damageAlly, 'Skrzydłowy otrzymał obrażenia.', 'Brak aktywnego skrzydłowego na poziomie 2.');
   bindAction('debug-renew-allies', actions.renewAllies, 'Asysta została odnowiona.', 'Asysta jest dostępna na poziomie 2.');
   bindAction('debug-damage-enemy', actions.damageEnemy, 'Pierwszy aktywny wróg został trafiony.', 'Brak aktywnych wrogów.');
+  bindAction('debug-reset-torpedoes', actions.resetTorpedoes, 'Torpedy uzupełnione: 2 z 2.', 'Torpedy są dostępne dla aktywnego gracza na drugiej mapie.');
   document.getElementById('debug-level-one')?.addEventListener('click', () => {
     if (levelTransition) { setDebugFeedback('Poczekaj na zakończenie zmiany poziomu.'); return; }
     setDebugFeedback('Restart poziomu 1...');

@@ -6,6 +6,17 @@ import { createElectricDamage, setElectricEffectsEnabled } from '../src/electric
 import { createDestroyedCapitalController, createDestroyedCapitalWreck } from '../src/destroyed-capital.js';
 import * as THREE from 'three';
 
+test('debug refill restores two torpedoes only for a living player on level two', () => {
+  let level=2, destroyed=false, count=0, notifications=0;
+  const player={isDestroyed:()=>destroyed};
+  const torpedoes={setCount(n){count=Math.min(2,n);}};
+  const actions=createDebugActions({player,getLevel:()=>level,torpedoes,onTorpedoesChanged:()=>notifications++});
+  assert.equal(actions.resetTorpedoes(),true);assert.equal(count,2);assert.equal(notifications,1);
+  count=1;assert.equal(actions.resetTorpedoes(),true);assert.equal(count,2);
+  level=1;count=0;assert.equal(actions.resetTorpedoes(),false);assert.equal(count,0);
+  level=2;destroyed=true;assert.equal(actions.resetTorpedoes(),false);assert.equal(count,0);
+});
+
 test('direct wave selection uses the real compositions for both levels', () => {
   assert.deepEqual(debugWave(1, 1), { fighters: 1, interceptors: 0, includeAlpha: false, includeShuttle: false });
   assert.deepEqual(debugWave(1, 6), { fighters: 0, interceptors: 2, includeAlpha: true, includeShuttle: false });
