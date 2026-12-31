@@ -56,7 +56,9 @@ test('level one holds the complete formation after arrival before returning the 
   assert.equal(cameraFlow.waveArrivalPhase({...state, now:4800, allArrived:true, holdUntil:phase.holdUntil}).active,true);
   assert.equal(cameraFlow.waveArrivalPhase({...state, now:4900, allArrived:true, holdUntil:phase.holdUntil}).active,false);
   assert.equal(cameraFlow.waveArrivalPhase({...state, now:2900, allArrived:true, hasShips:false}).active,false);
-  assert.equal(cameraFlow.waveArrivalPhase({...state, level:2, now:2700, allArrived:false}).active,false,'level two keeps its current timing');
+  const second = cameraFlow.waveArrivalPhase({...state, level:2, now:2900, allArrived:true});
+  assert.equal(second.active,true,'level two also presents the arrived formation');
+  assert.equal(second.holdUntil,4900);
 });
 
 test('the group presentation moves the camera closer while retaining the whole formation in frame', () => {
@@ -69,4 +71,14 @@ test('the group presentation moves the camera closer while retaining the whole f
   camera.position.copy(view.cameraPos);camera.up.copy(view.cameraUp);camera.lookAt(view.lookTarget);camera.updateMatrixWorld();
   for(const root of roots){const p=root.position.clone().project(camera);assert.ok(Math.abs(p.x)<.9&&Math.abs(p.y)<.9,'each ship remains comfortably in the shot');}
   assert.equal(cameraFlow.waveFormationView([],anchor),null);
+});
+
+
+test('formation camera leaves room around ships while bringing their formation closer', () => {
+  const roots=[[-68,0],[-34,28],[0,0],[34,28],[68,0]].map(([x,y])=>{const r=new THREE.Object3D();r.position.set(x,y,-120);return r;});
+  const view=cameraFlow.waveFormationView(roots,new THREE.Vector3(0,65,240));
+  assert.ok(view.cameraPos.distanceTo(view.lookTarget)<260,'ships fill more of the frame');
+  const camera=new THREE.PerspectiveCamera(WAVE_ARRIVAL_FOV,16/9,3,50000);
+  camera.position.copy(view.cameraPos);camera.up.copy(view.cameraUp);camera.lookAt(view.lookTarget);camera.updateMatrixWorld();
+  for(const root of roots){const p=root.position.clone().project(camera);assert.ok(Math.abs(p.x)<.9 && Math.abs(p.y)<.9,'ships remain in frame');}
 });

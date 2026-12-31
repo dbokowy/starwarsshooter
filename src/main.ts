@@ -583,7 +583,7 @@ function cancelLevelIntro(): void {
 
 function beginLevelIntro(introLevel: number, sourcePosition: THREE.Vector3, after: () => void): void {
   const sequence = createLevelIntro({ level: introLevel, startPosition: player.root.position,
-    startQuaternion: player.root.quaternion, sourcePosition });
+    startQuaternion: player.root.quaternion, sourcePosition, ...cameraRigController.getOffsets() });
   levelIntro = { sequence, elapsed: 0, wingmanAdded: false, after };
   afterIntroCameraReturn = null;
   arrivalControlLocked = true;
@@ -753,7 +753,7 @@ function update() {
   if (!arrivalControlLocked) player.updateBullets(delta, level === 2 ? hitPlayerDebris : undefined);
   if (gameStarted && !player.isDestroyed()) {
     if (level === 2 && !arrivalControlLocked && !freeFlight) wreckEnemyCollisions.snapshot(enemies);
-    enemies.update(delta, player, camera, buildObstacles(), now, onPlayerHit, onEnemyDestroyed, showEnemyBars, level === 2 ? alliedSquadron?.getCombatRoots() : undefined, level === 2, onAllyHit, arrivalControlLocked, level === 2 ? hitBattlefieldWreck : undefined, level === 1 && followingWaveArrival);
+    enemies.update(delta, player, camera, buildObstacles(), now, onPlayerHit, onEnemyDestroyed, showEnemyBars, level === 2 ? alliedSquadron?.getCombatRoots() : undefined, level === 2, onAllyHit, arrivalControlLocked, level === 2 ? hitBattlefieldWreck : undefined, followingWaveArrival);
     if (level === 2 && !arrivalControlLocked && !freeFlight && gameStarted) wreckEnemyCollisions.resolve(enemies, hitBattlefieldWreck, onEnemyDestroyed);
     if (level === 2) alliedSquadron?.update(delta, elapsed, arrivalControlLocked, hitBattlefieldWreck);
     if (followingWaveArrival) {
@@ -763,7 +763,7 @@ function update() {
         holdUntil: waveArrivalHoldUntil, allArrived: enemies.hasWaveArrived(), hasShips: roots.length > 0 });
       waveArrivalHoldUntil = phase.holdUntil;
       arrivalFocusUntil = phase.focusUntil;
-      const view = !phase.active ? null : level === 1 && phase.holdUntil > 0
+      const view = !phase.active ? null : phase.holdUntil > 0
         ? waveFormationView(roots, waveArrivalCamera) : waveArrivalView(roots, player.root.position, progress, waveArrivalCamera);
       if (view) {
         arrivalFocusTarget = view.lookTarget; arrivalFocusCamera = view.cameraPos; arrivalFocusUp = view.cameraUp;
@@ -918,7 +918,7 @@ function updateCamera(delta: number) {
   }
   const focusing = !!arrivalFocusTarget && now < arrivalFocusUntil;
   if (!focusing && !arrivalControlLocked) carryFlightCamera(camera.position, smoothedLook, player.root.position, prevPlayerPos);
-  const followBlend = followingWaveArrival && focusing && !(level === 1 && waveArrivalHoldUntil > 0)
+  const followBlend = followingWaveArrival && focusing && !(waveArrivalHoldUntil > 0)
     ? 1 : (focusing || arrivalControlLocked ? presentationBlend(delta) : flightCameraBlend(.12, delta));
   camera.position.lerp(cameraTargetPosition, followBlend);
   // A close-up can move the camera a long way in one frame.  Interpolating a

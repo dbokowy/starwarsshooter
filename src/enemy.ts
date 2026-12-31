@@ -274,8 +274,8 @@ export class EnemySquadron {
     const formationApproach = !!stationApproach || !!formationOrigin;
     const waveApproachDuration = THREE.MathUtils.clamp(origin.distanceTo(player.root.position) / 350, 5, 9) / 4 / 1.1;
     const spreadOffsets = [
-      [0, 0], [44, 36], [-44, 36], [88, 0], [-88, 0],
-      [44, -42], [-44, -42], [88, -80], [-88, -80]
+      [0, 0], [34, 28], [-34, 28], [68, 0], [-68, 0],
+      [34, -42], [-34, -42], [68, -80], [-68, -80]
     ];
     const formationOffsets =
       includeAlpha && count === 0 && interceptors >= 2

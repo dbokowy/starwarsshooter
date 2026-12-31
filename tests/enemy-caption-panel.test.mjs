@@ -7,6 +7,6 @@ test('enemy presentation reuses the cruiser warning panel and retains accessible
  assert.ok(panel);
  assert.match(panel,/class="[^"]*cruiser-warning[^\"]*enemy-presentation-caption/);
  assert.match(panel,/role="status"[^>]*aria-live="polite"[^>]*hidden/);
- assert.match(panel,/JEDNOSTKA WROGA/);
+ assert.match(panel,/NOWA WROGA JEDNOSTKA/);
  assert.match(panel,/id="enemy-presentation-name"/);
 });

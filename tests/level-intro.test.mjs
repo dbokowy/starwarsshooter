@@ -43,7 +43,8 @@ test('the first-level shot has no wingman and lasts 2.5 seconds after arrival', 
   assert.equal(intro.sample(2.8).phase, 'formation');
   assert.equal(intro.sample(5.1).phase, 'formation');
   assert.equal(intro.sample(5.1).showWingman, false);
-  assert.equal(intro.sample(5.3).phase, 'complete');
+  assert.equal(intro.sample(5.3).phase, 'camera-return');
+  assert.equal(intro.sample(intro.duration).phase, 'complete');
 });
 
 test('first-level fly-in approaches a fixed camera and grows dramatically in frame', () => {
@@ -71,4 +72,20 @@ test('first-map starting orientation points the nose at the imperial destroyer',
   const expected = destroyer.clone().sub(position).setY(0).normalize();
   assert.ok(forward.dot(expected) > .99999, 'nose points at the destroyer in the flight plane');
   assert.ok(Math.abs(forward.y) < 1e-9, 'ship starts level without pitch');
+});
+
+
+test('first-level fly-in and hero pose face the camera before a smooth return to the start heading', () => {
+  const start = new THREE.Vector3(300, -20, 400), source = new THREE.Vector3(-500, -2000, -12000);
+  const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 1.1, 0));
+  const intro = createLevelIntro({level:1, startPosition:start, startQuaternion:rotation, sourcePosition:source});
+  for (const t of [0, 1.35, 2.7, 4.9]) {
+    const frame = intro.sample(t), facing = new THREE.Vector3(0,0,-1).applyQuaternion(frame.quaternion);
+    assert.ok(facing.dot(frame.cameraPosition.clone().sub(frame.position).normalize()) > .995, `front faces camera at ${t}s`);
+  }
+  const hero = intro.sample(5.19), beginning = intro.sample(5.2), returning = intro.sample(5.9), end = intro.sample(intro.duration);
+  assert.ok(hero.quaternion.angleTo(beginning.quaternion)<.01,'no rotation before camera return');
+  assert.ok(returning.quaternion.angleTo(hero.quaternion) > .01, 'turn is gradual during return');
+  assert.ok(end.quaternion.angleTo(rotation)<1e-7, 'gameplay begins at original heading');
+  assert.ok(returning.cameraPosition.distanceTo(start)>10,'camera does not pass through the ship');
 });
