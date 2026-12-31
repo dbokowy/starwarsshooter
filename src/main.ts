@@ -86,7 +86,7 @@ const bgMusicEl = new Audio();
 let userInteracted = false;
 const levelMusic = createLevelMusic({
   audio: bgMusicEl,
-  urls: { 1: `${ASSETS_PATH}/darth-maul.ogg`, 2: `${ASSETS_PATH}/level-two-music.m4a` },
+  urls: { 1: `${ASSETS_PATH}/darth-maul.ogg`, 2: `${ASSETS_PATH}/level-two-music.ogg` },
   onPlaying: () => removeGestureListeners(),
   onError: (error: unknown) => console.error('Music play error', error)
 });
