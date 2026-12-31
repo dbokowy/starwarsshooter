@@ -3,6 +3,26 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { createServer } from 'vite';
 
+test('boost leaves a longer curved ribbon that follows the actual turn while staying attached', async () => {
+  const { createPlayerBoostTrails } = await import('../src/player-boost-trails.js');
+  const scene = new THREE.Scene(), root = new THREE.Object3D(); scene.add(root);
+  const tip = new THREE.Vector3(3, 1, -3), trails = createPlayerBoostTrails({ scene, root, wingtips: [tip] });
+  for (let i=0; i<=60; i++) {
+    const t=i/60; root.position.set(65*t*t, 0, -180*t); root.rotation.y=-.35*t;
+    trails.update(1/60,true);
+  }
+  const g=trails.group.geometry, p=g.getAttribute('position');
+  assert.ok(trails.group.isMesh, 'a visible, feathered ribbon has width');
+  assert.ok(g.drawRange.count > 30, 'turns have enough segments to bend smoothly');
+  const points=[]; for (let i=0;i<g.drawRange.count;i++) points.push(new THREE.Vector3().fromBufferAttribute(p,i));
+  root.updateWorldMatrix(true,false);
+  const head=tip.clone().applyMatrix4(root.matrixWorld);
+  assert.ok(points.some(point=>point.distanceTo(head)<.001),'the head still reaches the cannon');
+  assert.ok(Math.max(...points.map(point=>point.distanceTo(head)))>35,'the full boost wake spans a longer flight history');
+  assert.ok(new Set(points.map(point=>point.x.toFixed(2))).size>10,'its shape records the turn in world space');
+  assert.ok(points.some(point=>Math.abs(point.x-head.x)>.04 && Math.abs(point.z-head.z)<.1),'the wake has visible width at its head');
+});
+
 test('wake heads remain attached to transformed cannon anchors between history samples', async () => {
   const { createPlayerBoostTrails } = await import('../src/player-boost-trails.js');
   const scene = new THREE.Scene(), root = new THREE.Object3D(); scene.add(root);
@@ -53,7 +73,7 @@ test('boost wakes use four distinct wingtips, follow motion and clear immediatel
   assert.equal(trails.group.geometry.drawRange.count, 0, 'no wake without boost');
   for (let i=0; i<5; i++) { root.position.z -= 5; trails.update(.05, true); }
   const geometry = trails.group.geometry, position = geometry.getAttribute('position');
-  assert.ok(geometry.drawRange.count >= 8 && geometry.drawRange.count <= 40);
+  assert.ok(geometry.drawRange.count >= 8 && geometry.drawRange.count <= 4 * 9 * 12);
   const colors = geometry.getAttribute('color');
   for (let i=0; i<geometry.drawRange.count; i++) assert.ok(colors.getZ(i) > colors.getX(i) * 1.1, 'player and escort wingtip wakes are blue');
   const found = new Set();
@@ -83,17 +103,18 @@ test('the player emits shorter and fainter wakes at maximum cruise, full wakes i
     assert.equal(lines.geometry.drawRange.count,0,'wakes do not appear before reaching high cruise speed');
     player.currentSpeed=110;
     for(let i=0;i<5;i++)player.update(.05,input);
-    assert.ok(lines.geometry.drawRange.count>0 && lines.geometry.drawRange.count<=16, 'maximum cruise emits shorter wakes');
+    assert.ok(lines.geometry.drawRange.count>0 && lines.geometry.drawRange.count<=4*4*12, 'maximum cruise emits shorter wakes');
+    const cruiseCount=lines.geometry.drawRange.count;
     assert.ok(lines.material.opacity > 0 && lines.material.opacity < .38, 'maximum cruise wakes are fainter');
     input.overboost=true; player.currentSpeed=4.6; player.update(.05,input);
     assert.equal(lines.geometry.drawRange.count,0,'smug nie ma przy ma?ej pr?dko?ci');
     player.currentSpeed=140;
-    for(let i=0;i<5;i++)player.update(.05,input);
+    for(let i=0;i<15;i++)player.update(.05,input);
     assert.ok(lines.geometry.drawRange.count>0,'overboost emits wakes');
-    assert.ok(lines.geometry.drawRange.count>16, 'overboost retains the full wake length');
+    assert.ok(lines.geometry.drawRange.count>cruiseCount, 'overboost retains the full wake length');
     assert.equal(lines.material.opacity,.38,'overboost retains full wake brightness');
     input.overboost=false; player.update(.05,input);
-    assert.ok(lines.geometry.drawRange.count>0 && lines.geometry.drawRange.count<=16, 'returning to cruise restores shorter wakes');
+    assert.ok(lines.geometry.drawRange.count>0 && lines.geometry.drawRange.count<=4*4*12, 'returning to cruise restores shorter wakes');
     input.boost=false; player.update(.05,input);
     assert.equal(lines.geometry.drawRange.count,0,'releasing acceleration removes wakes');
     input.boost=true; input.overboost=true; for(let i=0;i<5;i++)player.update(.05,input);
