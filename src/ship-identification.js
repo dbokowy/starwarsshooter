@@ -1,29 +1,6 @@
 import * as THREE from 'three';
 
-const ring = new THREE.RingGeometry(.955, 1, 64);
 const colors = { ally: 0x49caff, enemy: 0xff5d5d, shield: 0xffc15c };
-const materials = Object.fromEntries(['ally', 'enemy'].map(faction => [faction,
-  new THREE.MeshBasicMaterial({ color: colors[faction], transparent: true, opacity: .9, depthTest: true,
-    depthWrite: false, side: THREE.FrontSide, toneMapped: false, fog: false })]));
-const worldPosition = new THREE.Vector3(), cameraPosition = new THREE.Vector3();
-const worldRotation = new THREE.Quaternion(), cameraRotation = new THREE.Quaternion();
-
-/** A shared, camera-facing outline for combatants only. */
-export function createFactionOutline(faction, radius) {
-  const marker = new THREE.Mesh(ring, materials[faction]);
-  marker.name = `${faction}-faction-outline`;
-  marker.userData.baseRadius = radius;
-  marker.visible = false; marker.renderOrder = 8;
-  return marker;
-}
-
-export function updateFactionOutline(marker, root, camera) {
-  root.getWorldPosition(worldPosition); root.getWorldQuaternion(worldRotation);
-  camera.getWorldPosition(cameraPosition); camera.getWorldQuaternion(cameraRotation);
-  marker.quaternion.copy(worldRotation.invert()).multiply(cameraRotation);
-  const radius = Math.max(marker.userData.baseRadius, Math.min(140, worldPosition.distanceTo(cameraPosition) * .023));
-  marker.scale.set(radius, radius, 1);
-}
 
 const glyphs = {
   K: [-.4,-.4, -.4,.4, -.4,0, .35,.4, -.4,0, .35,-.4],

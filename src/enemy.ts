@@ -13,14 +13,13 @@ import { createEnemyDamageSmoke } from './enemy-damage-smoke.js';
 import { createEngineMalfunction } from './player-engine-malfunction.js';
 import { createEnemyImpact } from './combat-feedback.js';
 import { applyAimSpread } from './enemy-aim.js';
-import { createFactionOutline, updateFactionOutline, createStatusMark } from './ship-identification.js';
+import { createStatusMark } from './ship-identification.js';
 
 type EnemyShip = {
   type: EnemyType;
   archetype: EnemyArchetype;
   root: THREE.Object3D;
   model: THREE.Object3D;
-  outline?: THREE.Mesh;
   visualState: ReturnType<typeof createEnemyVisualState>;
   velocity: THREE.Vector3;
   orbitAngle: number;
@@ -324,8 +323,6 @@ export class EnemySquadron {
       // and its bank animation then turns the model upside down.
       if (type !== EnemyType.Shuttle) model.rotateY(Math.PI);
       root.add(model);
-      const outline = createFactionOutline('enemy', baseRadius * 1.35);
-      root.add(outline);
       root.userData.enemyType = type;
       const impactEffect = createEnemyImpact({ root, radius: baseRadius });
 
@@ -364,7 +361,6 @@ export class EnemySquadron {
         archetype,
         root,
         model,
-        outline,
         visualState: createEnemyVisualState(),
         velocity: new THREE.Vector3(),
         orbitAngle: angle,
@@ -495,10 +491,6 @@ export class EnemySquadron {
       } else {
         enemy.healthBar.group.visible = false;
         if (enemy.shieldBar) enemy.shieldBar.group.visible = false;
-      }
-      if (enemy.outline) {
-        enemy.outline.visible = showBars;
-        if (showBars) updateFactionOutline(enemy.outline, enemy.root, camera);
       }
       enemy.impactEffect?.update(delta, camera);
       if (!isIdle && !combatPaused) {

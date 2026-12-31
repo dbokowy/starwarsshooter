@@ -3,7 +3,7 @@ import { orientForward, steerForward } from './flight-steering.js';
 import { createElectricDamage } from './electric-damage.js';
 import { createEngineMalfunction } from './player-engine-malfunction.js';
 import { createPlayerDamageVisuals } from './player-damage-visuals.js';
-import { createFactionOutline, updateFactionOutline, createStatusMark } from './ship-identification.js';
+import { createStatusMark } from './ship-identification.js';
 
 // Small, independent combat escorts; their shots only consider the active enemy squadron.
 export function createAlliedSquadron({ scene, player, model, getTargets, hitTarget, createEffects = () => null, camera = null, onStatusChange = () => {}, onDestroyed = () => {}, random = Math.random, maxHealth = 100 }) {
@@ -23,11 +23,10 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
     const fill = new THREE.Mesh(barGeometry, barMaterial); fill.name = 'allied-health-fill'; fill.position.z = .02;
     bar.add(background, fill); root.add(bar);
     const mark = createStatusMark('W', 'ally'); mark.position.x = -barWidth / 2 - 1.1; bar.add(mark);
-    const outline = createFactionOutline('ally', 13); root.add(outline);
     return { root, nextFire: 0.8 + index * 0.9, initialized: false, velocity: new THREE.Vector3(),
       waypoint: new THREE.Vector3(), nextDecision: 0, targetRoot: null, returning: false, bank: 0,
       arrivalStart: new THREE.Vector3(), arrivalProgress: 0,
-      health: maxHealth, alive: true, bar, fill, outline, effects: createEffects(root), electric: createElectricDamage({ root, size: 8, spatial: true }),
+      health: maxHealth, alive: true, bar, fill, effects: createEffects(root), electric: createElectricDamage({ root, size: 8, spatial: true }),
       engineFault: createEngineMalfunction(4, random, 1.5), damageVisuals: null };
   });
   const template = model.clone(true);
@@ -276,8 +275,6 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
         }
         ship.effects?.update(ship.velocity.length(), time, flightDt, fault);
         ship.damageVisuals?.update(flightDt);
-        ship.outline.visible = !!camera && !combatPaused;
-        if (ship.outline.visible) updateFactionOutline(ship.outline, ship.root, camera);
         continue;
       }
       const playerDistance = ship.root.position.distanceTo(player.position);
@@ -335,8 +332,6 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
       }
       ship.effects?.update(ship.velocity.length(), time, flightDt, fault);
       ship.damageVisuals?.update(flightDt);
-      ship.outline.visible = !!camera && !combatPaused;
-      if (ship.outline.visible) updateFactionOutline(ship.outline, ship.root, camera);
       if (combatPaused) continue;
       ship.nextFire -= dt;
       if (ship.nextFire > 0 || !targets.length) continue;
