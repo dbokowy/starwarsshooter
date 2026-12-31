@@ -1181,8 +1181,8 @@ function startGame(): void {
   if (resultModal) resultModal.classList.add('hidden');
   winPending = false;
   wave = 1;
-  const imperialTarget = destroyer?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(20000, -120, 7000);
-  player.root.quaternion.copy(firstLevelStartQuaternion(player.root.position, imperialTarget));
+  const planetTarget = planet?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(0, -2000, -12000);
+  player.root.quaternion.copy(firstLevelStartQuaternion(player.root.position, planetTarget));
   resetFlightView(camera, player.root, smoothedLook, prevPlayerPos, CAMERA_RIG.cameraOffset, CAMERA_RIG.lookOffset);
   queueFirstWave();
 }

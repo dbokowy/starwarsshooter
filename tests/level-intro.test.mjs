@@ -15,6 +15,8 @@ test('both maps begin with the flight camera and schedule their first wave witho
     assert.match(section,/FIRST_WAVE_DELAY_MS/);
   }
   assert.match(second,/alliedSquadron\?\.setEncounter\(2,\s*1\)/);
+  assert.match(first,/planet\?\.getWorldPosition\(new THREE\.Vector3\(\)\)/, 'the first map targets the actual planet');
+  assert.match(first,/firstLevelStartQuaternion\(player\.root\.position,\s*planetTarget\)/);
 });
 
 for (const level of [1, 2]) test(`level ${level} intro approaches from its backdrop and returns to the exact start pose`, () => {
@@ -99,13 +101,13 @@ test('first-level fly-in approaches a fixed camera and grows dramatically in fra
   }
 });
 
-test('first-map starting orientation points the nose at the imperial destroyer', async () => {
+test('first-map starting orientation points the nose at the planet', async () => {
   const { firstLevelStartQuaternion } = await import('../src/level-intro.js');
-  const position = new THREE.Vector3(0, 0, 40), destroyer = new THREE.Vector3(20000, -120, 7000);
-  const q = firstLevelStartQuaternion(position, destroyer);
+  const position = new THREE.Vector3(0, 0, 40), planet = new THREE.Vector3(0, -2000, -12000);
+  const q = firstLevelStartQuaternion(position, planet);
   const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
-  const expected = destroyer.clone().sub(position).setY(0).normalize();
-  assert.ok(forward.dot(expected) > .99999, 'nose points at the destroyer in the flight plane');
+  const expected = planet.clone().sub(position).setY(0).normalize();
+  assert.ok(forward.dot(expected) > .99999, 'nose points at the planet in the flight plane');
   assert.ok(Math.abs(forward.y) < 1e-9, 'ship starts level without pitch');
 });
 

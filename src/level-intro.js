@@ -3,7 +3,7 @@ import * as THREE from 'three';
 const APPROACH = 2.7, WINGMAN_ARRIVAL = 2.8, HERO_SHOT = 2.5, CAMERA_RETURN = 1.8;
 const forward = new THREE.Vector3(0, 0, -1);
 
-/** Face the first map's destroyer while keeping the fighter level. */
+/** Face the first map's planet while keeping the fighter level. */
 export function firstLevelStartQuaternion(position, target) {
   const direction = target.clone().sub(position).setY(0);
   if (direction.lengthSq() < 1e-8) return new THREE.Quaternion();
