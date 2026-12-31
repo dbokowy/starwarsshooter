@@ -5,8 +5,8 @@
 };
 export const DEFAULT_BINDINGS = {
   pitchUp:['KeyW','ArrowUp'], pitchDown:['KeyS','ArrowDown'], yawLeft:['KeyA','ArrowLeft'], yawRight:['KeyD','ArrowRight'],
-  strafeLeft:['KeyZ'], strafeRight:['KeyC'], up:['Space'], down:['ControlLeft'], boost:['ShiftLeft','ShiftRight'],
-  rollLeft:['KeyQ'], rollRight:['KeyE'], shoot:[], turbo:['KeyF'], torpedo:['KeyR']
+  strafeLeft:['KeyZ'], strafeRight:['KeyC'], up:['KeyR'], down:['ControlLeft'], boost:['ShiftLeft','ShiftRight'],
+  rollLeft:['KeyQ'], rollRight:['KeyE'], shoot:[], turbo:['KeyF'], torpedo:['Space']
 };
 const storageKey='starwarsshooter.settings.v1';
 const reserved = new Set(['Escape','KeyT','Tab','F11']);
@@ -21,11 +21,29 @@ export function normalizeSettings(input={}) {
       const value=input.bindings[action];
       if (Array.isArray(value) && value.length<=2 && value.every(validCode)) bindings[action]=[...new Set(value)];
     }
-    // Migrate the former default R for turbo; retain unrelated custom bindings.
-    const oldTurbo = !Object.hasOwn(input.bindings, 'torpedo') && bindings.turbo.length === 1 && bindings.turbo[0] === 'KeyR';
+    const has = action => Object.hasOwn(input.bindings, action);
+    const claimedBy = (code, excluded) => Object.entries(bindings).some(([action, codes]) => !excluded.includes(action) && codes.includes(code));
+    const legacy = input.bindingsVersion !== 2;
+    // Older settings used R for turbo before torpedoes were introduced.
+    const oldTurbo = legacy && !has('torpedo') && bindings.turbo.length === 1 && bindings.turbo[0] === 'KeyR';
     if (oldTurbo) bindings.turbo = ['KeyF'];
-    if ((!Object.hasOwn(input.bindings, 'turbo') || oldTurbo) && Object.entries(bindings).some(([action, codes]) => action !== 'turbo' && codes.includes('KeyF'))) bindings.turbo = [];
-    if (!Object.hasOwn(input.bindings, 'torpedo') && Object.entries(bindings).some(([action, codes]) => action !== 'torpedo' && codes.includes('KeyR'))) bindings.torpedo = [];
+    if ((!has('turbo') || oldTurbo) && claimedBy('KeyF', ['turbo'])) bindings.turbo = [];
+    // Swap only the old defaults. Keep explicitly customised bindings intact.
+    const oldTorpedo = legacy && (!has('torpedo') || (bindings.torpedo.length === 1 && bindings.torpedo[0] === 'KeyR'));
+    if (oldTorpedo) {
+      if (!claimedBy('Space', ['up', 'torpedo'])) {
+        if (bindings.up.includes('Space')) {
+          bindings.up = bindings.up.filter(code => code !== 'Space');
+          if (!bindings.up.length && !claimedBy('KeyR', ['up', 'torpedo'])) bindings.up = ['KeyR'];
+        }
+        bindings.torpedo = ['Space'];
+      } else if (!has('torpedo')) {
+        bindings.torpedo = claimedBy('KeyR', ['torpedo']) ? [] : ['KeyR'];
+      }
+    }
+    // A user-assigned key takes precedence over a newly introduced default.
+    if (!has('up') && claimedBy('KeyR', ['up'])) bindings.up = [];
+    if (!has('torpedo') && claimedBy('Space', ['torpedo']) && bindings.torpedo.includes('Space')) bindings.torpedo = [];
     // Invalid or conflicting persisted input must not make controls unusable.
     for (const action of Object.keys(bindings)) {
       if (bindings[action].some(code=>claimed.has(code))) return normalizeSettings({...input, bindings:null});
@@ -34,7 +52,7 @@ export function normalizeSettings(input={}) {
   }
   return {musicVolume:clamp(input.musicVolume,.7,0,1),sfxVolume:clamp(input.sfxVolume,1,0,1),
     brightness:clamp(input.brightness,1,.5,1.5),lighting:clamp(input.lighting,1,.4,1.6),
-    difficulty:['easy','normal','hard'].includes(input.difficulty)?input.difficulty:'normal',musicMuted:input.musicMuted===true,bindings};
+    difficulty:['easy','normal','hard'].includes(input.difficulty)?input.difficulty:'normal',musicMuted:input.musicMuted===true,bindingsVersion:2,bindings};
 }
 export function assignKey(settings, action, code) {
   if (!(action in DEFAULT_BINDINGS) || !validCode(code)) return {ok:false,reason:'Ten klawisz jest zarezerwowany lub nieobsługiwany.'};

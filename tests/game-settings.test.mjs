@@ -21,16 +21,26 @@ test('key assignments reject reserved and already assigned keys', () => {
   assert.deepEqual(cfg.bindings.yawLeft,['KeyA','ArrowLeft']);
 });
 
-test('turbo moves to F and torpedoes use R without overwriting older custom bindings', () => {
-  assert.deepEqual(settings.normalizeSettings({}).bindings.turbo, ['KeyF']);
-  assert.deepEqual(settings.normalizeSettings({}).bindings.torpedo, ['KeyR']);
-  const prior = settings.normalizeSettings({bindings:{turbo:['KeyR'],pitchUp:['KeyJ']}});
-  assert.deepEqual(prior.bindings.turbo,['KeyF']); assert.deepEqual(prior.bindings.torpedo,['KeyR']);
-  const old = settings.normalizeSettings({bindings:{yawLeft:['KeyR'],pitchUp:['KeyJ']}});
-  assert.deepEqual(old.bindings.yawLeft,['KeyR']);
-  assert.deepEqual(old.bindings.pitchUp,['KeyJ']);
-  assert.deepEqual(old.bindings.turbo,['KeyF']); assert.deepEqual(old.bindings.torpedo,[]);
-  assert.equal(settings.assignKey(old,'turbo','KeyY').ok,true);
+test('space fires torpedoes and R retains vertical flight with migration of prior defaults', () => {
+  const defaults=settings.normalizeSettings({});
+  assert.deepEqual(defaults.bindings.turbo,['KeyF']);assert.deepEqual(defaults.bindings.torpedo,['Space']);assert.deepEqual(defaults.bindings.up,['KeyR']);
+  const prior=settings.normalizeSettings({bindings:{up:['Space'],torpedo:['KeyR'],turbo:['KeyF'],pitchUp:['KeyJ']}});
+  assert.deepEqual(prior.bindings.torpedo,['Space']);assert.deepEqual(prior.bindings.up,['KeyR']);assert.deepEqual(prior.bindings.pitchUp,['KeyJ']);
+  assert.deepEqual(settings.normalizeSettings(prior),prior,'migration is idempotent');
+  const older=settings.normalizeSettings({bindings:{up:['Space'],turbo:['KeyR'],pitchUp:['KeyJ']}});
+  assert.deepEqual(older.bindings.turbo,['KeyF']);assert.deepEqual(older.bindings.torpedo,['Space']);assert.deepEqual(older.bindings.up,['KeyR']);
+});
+
+test('migration preserves unrelated custom keys and explicitly customized torpedo keys', () => {
+  const custom=settings.normalizeSettings({bindings:{up:['KeyU'],torpedo:['KeyV'],yawLeft:['KeyJ']}});
+  assert.deepEqual(custom.bindings.up,['KeyU']);assert.deepEqual(custom.bindings.torpedo,['KeyV']);assert.deepEqual(custom.bindings.yawLeft,['KeyJ']);
+  const occupied=settings.normalizeSettings({bindings:{yawLeft:['KeyR'],pitchUp:['KeyJ']}});
+  assert.deepEqual(occupied.bindings.yawLeft,['KeyR']);assert.deepEqual(occupied.bindings.pitchUp,['KeyJ']);
+  assert.deepEqual(occupied.bindings.torpedo,['Space']);assert.deepEqual(occupied.bindings.up,[]);
+  const explicitSpace=settings.normalizeSettings({bindings:{up:['KeyU'],torpedo:['KeyV'],yawLeft:['Space']}});
+  assert.deepEqual(explicitSpace.bindings.yawLeft,['Space']);assert.deepEqual(explicitSpace.bindings.torpedo,['KeyV']);
+  const rebound=settings.assignKey(settings.assignKey(settings.normalizeSettings({}),'up','KeyU').settings,'torpedo','KeyR').settings;
+  assert.deepEqual(settings.normalizeSettings(rebound).bindings.torpedo,['KeyR'],'new custom R binding is not migrated again');
 });
 
 test('difficulty provides higher accuracy with higher difficulty', () => {

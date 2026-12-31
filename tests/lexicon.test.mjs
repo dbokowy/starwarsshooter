@@ -40,3 +40,9 @@ test('settings do not contain a lexicon button and the HUD retains direct access
   assert.match(html, /id="lexicon-open"/);
   assert.match(panel, /el\('lexicon-open'\)\.addEventListener/);
 });
+
+
+test('the torpedo entry uses the current key binding and explains the two-second lock', () => {
+  const entry=LEXICON_ENTRIES.find(item=>item.id==='torpedoes');const text=entry.paragraphs.join(' ');
+  assert.match(text,/\{torpedo\}/);assert.match(text,/2 sekund/);assert.match(text,/czerwon/);
+});

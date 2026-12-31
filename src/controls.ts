@@ -39,6 +39,7 @@ export function createInputController(target: HTMLElement, onShoot: () => void, 
     if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return;
     const action = Object.keys(bindings).find(name => bindings[name].includes(event.code));
     if (!action) return;
+    if (event.code === 'Space') event.preventDefault();
     const wasPressed = pressed.has(event.code);
     if (isDown) pressed.add(event.code); else pressed.delete(event.code);
     if (action === 'shoot') { if (isDown && !event.repeat) onShoot(); return; }
