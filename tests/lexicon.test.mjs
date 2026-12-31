@@ -31,3 +31,12 @@ test('the HUD lexicon button has an accessible book icon and no visible text lab
   assert.match(button, /<svg[^>]*aria-hidden="true"/);
   assert.doesNotMatch(button, />Leksykon<\/button>/);
 });
+
+test('settings do not contain a lexicon button and the HUD retains direct access', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../src/settings-panel.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /id="settings-lexicon"/);
+  assert.doesNotMatch(panel, /settings-lexicon/);
+  assert.match(html, /id="lexicon-open"/);
+  assert.match(panel, /el\('lexicon-open'\)\.addEventListener/);
+});

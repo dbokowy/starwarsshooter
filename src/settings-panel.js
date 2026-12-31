@@ -5,7 +5,7 @@ const arrowLabels = {ArrowUp:'\u2191',ArrowDown:'\u2193',ArrowLeft:'\u2190',Arro
 const labelKey = code => arrowLabels[code] || code?.replace(/^Key/, '').replace(/^Digit/, '').replace('ShiftLeft','Shift L').replace('ShiftRight','Shift P').replace('ControlLeft','Ctrl L').replace('ControlRight','Ctrl P').replace('Space','Spacja') || '\u2014';
 export function createSettingsPanel({ initial, onChange, onOpen, onClose }) {
   const el=id=>document.getElementById(id), modal=el('settings-modal'), list=el('settings-bindings'), status=el('settings-binding-status');
-  let settings=initial, opened=false, capturing=null, returnFocus=null, lexiconOpened=false, lexiconOrigin='settings';
+  let settings=initial, opened=false, capturing=null, returnFocus=null;
   const lexicon=createLexicon({getBindings:()=>settings.bindings,labelKey});
   const sliders=[['music','musicVolume'],['sfx','sfxVolume'],['brightness','brightness'],['lighting','lighting']];
   function updateHelp() {
@@ -34,11 +34,9 @@ export function createSettingsPanel({ initial, onChange, onOpen, onClose }) {
   el('setting-difficulty').addEventListener('change',event=>change({...settings,difficulty:event.target.value}));
   el('settings-reset').addEventListener('click',()=>{capturing=null;status.textContent='Przywrócono ustawienia domyślne.';change(normalizeSettings({}),true)});
   function open(){if(opened)return;opened=true;returnFocus=document.activeElement;modal.hidden=false;onOpen();el('settings-close').focus();}
-  function showSettings(){lexiconOpened=false;el('lexicon-view').hidden=true;el('settings-view').hidden=false;modal.setAttribute('aria-labelledby','settings-title');el('settings-lexicon').focus();}
-  function showLexicon(origin){lexiconOrigin=origin;if(!opened)open();lexiconOpened=true;el('settings-view').hidden=true;el('lexicon-view').hidden=false;modal.setAttribute('aria-labelledby','lexicon-title');lexicon.open();}
-  function backFromLexicon(){if(lexiconOrigin==='hud')close();else showSettings();}
-  function close(){if(!opened)return;opened=false;capturing=null;lexiconOpened=false;el('lexicon-view').hidden=true;el('settings-view').hidden=false;modal.setAttribute('aria-labelledby','settings-title');modal.hidden=true;onClose();if(returnFocus?.focus)returnFocus.focus();}
-  el('lexicon-open').addEventListener('click',()=>showLexicon('hud'));el('settings-lexicon').addEventListener('click',()=>showLexicon('settings'));el('lexicon-back').addEventListener('click',backFromLexicon);el('lexicon-close').addEventListener('click',close);el('lexicon-done').addEventListener('click',close);
+  function showLexicon(){if(!opened)open();el('settings-view').hidden=true;el('lexicon-view').hidden=false;modal.setAttribute('aria-labelledby','lexicon-title');lexicon.open();}
+  function close(){if(!opened)return;opened=false;capturing=null;el('lexicon-view').hidden=true;el('settings-view').hidden=false;modal.setAttribute('aria-labelledby','settings-title');modal.hidden=true;onClose();if(returnFocus?.focus)returnFocus.focus();}
+  el('lexicon-open').addEventListener('click',showLexicon);el('lexicon-back').addEventListener('click',close);el('lexicon-close').addEventListener('click',close);el('lexicon-done').addEventListener('click',close);
   el('settings-open').addEventListener('click',open);el('settings-close').addEventListener('click',close);el('settings-done').addEventListener('click',close);
   window.addEventListener('keydown',event=>{
     if(opened&&capturing){event.preventDefault();event.stopImmediatePropagation();
@@ -46,7 +44,7 @@ export function createSettingsPanel({ initial, onChange, onOpen, onClose }) {
       const result=assignKey(settings,capturing,event.code);if(!result.ok){status.textContent=result.reason;return;}
       const action=capturing;capturing=null;status.textContent=`Zmieniono: ${BINDING_LABELS[action]}.`;change(result.settings,true);return;
     }
-    if(event.code==='Escape'&&!event.repeat){event.preventDefault();event.stopImmediatePropagation();if(opened&&lexiconOpened)backFromLexicon();else if(opened)close();else open();}
+    if(event.code==='Escape'&&!event.repeat){event.preventDefault();event.stopImmediatePropagation();if(opened)close();else open();}
   },true);
   render();renderBindings();
   return {open,close,get isOpen(){return opened},setSettings(value){settings=value;render();renderBindings()}};
