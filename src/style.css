@@ -41,7 +41,8 @@ canvas {
     url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'><defs><linearGradient id='g' x1='0%' y1='0%' x2='0%' y2='100%'><stop offset='0%' stop-color='%230bd8ff'/><stop offset='100%' stop-color='%2300a0d1'/></linearGradient></defs><g fill='none' stroke='url(%23g)' stroke-width='4' stroke-linecap='round' stroke-linejoin='round' filter='url(%23f)'><path d='M48 10 L12 74 H84 Z'/><path d='M48 10 l-5 10' /><path d='M48 10 l5 10' /><path d='M12 74 l10 -5' /><path d='M12 74 l10 5' /><path d='M84 74 l-10 -5' /><path d='M84 74 l-10 5' /></g><filter id='f'><feGaussianBlur stdDeviation='1.2' result='blur'/><feMerge><feMergeNode in='blur'/><feMergeNode in='SourceGraphic'/></feMerge></filter></svg>");
   filter: drop-shadow(0 0 8px rgba(11, 216, 255, 0.7));
 }
-#crosshair.torpedo-locked { animation: torpedo-lock-pulse .8s ease-in-out infinite; filter: hue-rotate(165deg) saturate(1.7) drop-shadow(0 0 8px #ff5757); }
+#crosshair.torpedo-locked { filter: hue-rotate(165deg) saturate(1.7) drop-shadow(0 0 8px #ff5757); }
+#crosshair.torpedo-fired { animation: torpedo-lock-pulse .32s ease-in-out infinite; }
 @keyframes torpedo-lock-pulse { 50% { opacity: .65; } }
 
 .enemy-icons {

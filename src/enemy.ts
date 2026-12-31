@@ -49,6 +49,7 @@ type EnemyShip = {
   impactEffect?: ReturnType<typeof createEnemyImpact>;
   idleUntil: number;
   focusLocked: boolean;
+  torpedoDodge?: { direction: THREE.Vector3; remaining: number };
   justArrived: boolean;
   arrivalTimestamp: number;
   arrivalSoundPlayed: boolean;
@@ -626,6 +627,10 @@ export class EnemySquadron {
     if (!combatPaused && healthRatio > 0 && healthRatio < .4) enemy.maneuverDamage ??= createEngineMalfunction(2);
     const fault = !combatPaused ? enemy.maneuverDamage?.update(delta, healthRatio) : undefined;
     const intensity = fault?.intensity ?? 0;
+    if (enemy.torpedoDodge && enemy.torpedoDodge.remaining > 0) {
+      enemy.torpedoDodge.remaining -= delta;
+      avoidance.addScaledVector(enemy.torpedoDodge.direction, enemy.archetype.speedTarget * 1.4);
+    }
     const steer = desiredVel.add(avoidance).sub(enemy.velocity);
     steer.clampLength(0, enemy.archetype.maxAccel * delta * (1 - intensity * .15));
     enemy.velocity.add(steer);
@@ -760,6 +765,16 @@ export class EnemySquadron {
     this.active = active;
     if (!active) this.combatTrails?.reset();
     if (!active) this.damageSmoke?.clear();
+  }
+
+  requestTorpedoEvasion(root: THREE.Object3D, launchPosition: THREE.Vector3): void {
+    const enemy = this.enemies.find(item => item.root === root);
+    if (!enemy) return;
+    const incoming = new THREE.Vector3().subVectors(root.position, launchPosition).normalize();
+    const lateral = new THREE.Vector3().crossVectors(incoming, new THREE.Vector3(0, 1, 0));
+    if (lateral.lengthSq() < 1e-6) lateral.set(1, 0, 0);
+    lateral.normalize().multiplyScalar(Math.random() < .5 ? -1 : 1);
+    enemy.torpedoDodge = { direction: lateral, remaining: 1.6 };
   }
 
   getAllyTargets(): readonly EnemyShip[] {

@@ -1,26 +1,29 @@
 import * as THREE from 'three';
 import { segmentSphereContactTime } from './swept-sphere.js';
+import { createFighterTrails } from './fighter-trails.js';
 
-const MAX_AMMO = 2, MAX_RANGE = 1800, SPEED = 520, TURN_RATE = 3.2;
+const MAX_AMMO = 2, MAX_RANGE = 1800, MIN_SPEED = 360, TURN_RATE = 4.5, LOCK_TIME = 2;
 const forwardAxis = new THREE.Vector3(0, 0, -1), origin = new THREE.Vector3();
 
 // Acquisition uses the actual projected reticle in pixels, with a small bounded
 // allowance for a target's silhouette rather than a screen-wide magnet.
-export function createTorpedoSystem({scene, player, camera, getTargets, onHit, isBlocked = () => false, onBlocked = () => {}}) {
-  let level=1, count=0, locked=null, enabled=false, asset=null;
+export function createTorpedoSystem({scene, player, camera, getTargets, onHit, isBlocked = () => false, onBlocked = () => {}, onEvasion = () => {}, random = Math.random}) {
+  let level=1, count=0, locked=null, enabled=false, asset=null, lockTime=0, flashTime=0, suppressed=null, trails=null;
+  const reticlePosition=new THREE.Vector3();
   const shots=[], point=new THREE.Vector3(), forward=new THREE.Vector3(), projected=new THREE.Vector3();
   const relativeFrom=new THREE.Vector3(), relativeTo=new THREE.Vector3(), desired=new THREE.Vector3();
   const impactPoint=new THREE.Vector3(), probePoint=new THREE.Vector3();
-  function clearShots() { for (const shot of shots) { shot.active=false; shot.root.visible=false; shot.target=null; } }
-  function setLevel(next) { level=next;count=level===2?MAX_AMMO:0;locked=null;enabled=false;clearShots(); }
+  function clearShots() { for (const shot of shots) { shot.active=false; shot.root.visible=false; shot.target=null; shot.alive=false; } trails?.reset(); }
+  function setLevel(next) { level=next;count=level===2?MAX_AMMO:0;locked=null;lockTime=0;flashTime=0;suppressed=null;enabled=false;clearShots(); }
   function setCount(next) { count=level===2 && Number.isFinite(next) ? Math.min(MAX_AMMO,Math.max(0,Math.floor(next))) : 0; }
   function setAsset(next) {
     if (asset) return;
     asset=next;
     for(let i=0;i<MAX_AMMO;i++) {
-      const effect=asset.create({engine:true,trail:true});effect.root.scale.setScalar(2.4);effect.root.visible=false;scene.add(effect.root);
-      shots.push({...effect,active:false,target:null,direction:new THREE.Vector3(),lastTarget:new THREE.Vector3(),previous:new THREE.Vector3(),age:0});
+      const effect=asset.create({engine:true,trail:true});effect.root.scale.setScalar(6);effect.root.visible=false;scene.add(effect.root);
+      shots.push({...effect,active:false,target:null,direction:new THREE.Vector3(),lastTarget:new THREE.Vector3(),previous:new THREE.Vector3(),velocity:new THREE.Vector3(),position:effect.root.position,alive:false,continuous:true,trailOffset:1,age:0,speed:MIN_SPEED});
     }
+    trails=createFighterTrails({fighters:shots,group:scene});
   }
   function acquire(targets,crosshair,width,height) {
     camera.updateWorldMatrix(true,false);
@@ -41,20 +44,31 @@ export function createTorpedoSystem({scene, player, camera, getTargets, onHit, i
   }
   function update({delta,enabled:canPlay,crosshair,width,height}) {
     enabled=level===2 && !!canPlay;
-    if(!enabled){locked=null;for(const shot of shots)if(shot.active)shot.root.visible=false;return;}
+    if(!enabled){locked=null;lockTime=0;flashTime=0;suppressed=null;for(const shot of shots)if(shot.active)shot.root.visible=false;trails?.reset();return;}
     const targets=getTargets();
-    locked=acquire(targets,crosshair,width,height);
     const dt=Math.min(.1,Math.max(0,Number.isFinite(delta)?delta:0));
+    const candidate=count>0 ? acquire(targets,crosshair,width,height) : null;
+    if(suppressed && candidate!==suppressed) suppressed=null;
+    if(flashTime>0) flashTime=Math.max(0,flashTime-dt);
+    if(locked) {
+      lockTime=Math.max(0,lockTime-dt);
+      if(targets.some(t=>t.root===locked && t.root.visible)) reticlePosition.copy(locked.position);
+      else if(flashTime<=0) {suppressed=locked;locked=null;lockTime=0;}
+      if(lockTime<=0 && flashTime<=0){suppressed=locked;locked=null;}
+    }
+    if(!locked && flashTime<=0 && candidate && candidate!==suppressed){locked=candidate;lockTime=LOCK_TIME;reticlePosition.copy(candidate.position);}
     for(const shot of shots) {
       if(!shot.active)continue;
       shot.root.visible=true;
       const target=targets.find(item=>item.root===shot.target);
-      if(!target || !target.root.visible){shot.active=false;shot.root.visible=false;continue;}
+      if(!target || !target.root.visible){shot.active=false;shot.alive=false;shot.root.visible=false;continue;}
       shot.age+=dt;
       shot.previous.copy(shot.root.position);
       desired.copy(target.root.position).sub(shot.root.position).normalize();
       shot.direction.lerp(desired,1-Math.exp(-TURN_RATE*dt)).normalize();
-      shot.root.position.addScaledVector(shot.direction,SPEED*dt);
+      shot.speed=Math.max(MIN_SPEED, (target.velocity?.length?.() || 0)*1.5);
+      shot.velocity.copy(shot.direction).multiplyScalar(shot.speed);
+      shot.root.position.addScaledVector(shot.direction,shot.speed*dt);
       shot.root.quaternion.setFromUnitVectors(forwardAxis,shot.direction);
       shot.update(shot.age);
       relativeFrom.copy(shot.previous).sub(shot.lastTarget);
@@ -72,22 +86,26 @@ export function createTorpedoSystem({scene, player, camera, getTargets, onHit, i
           if(isBlocked(shot.previous,probePoint,1.5)) high=middle; else low=middle;
         }
         impactPoint.lerpVectors(shot.previous,shot.root.position,low);
-        shot.active=false;shot.root.visible=false;onBlocked(impactPoint.clone());continue;
+        shot.active=false;shot.alive=false;shot.root.visible=false;onBlocked(impactPoint.clone());continue;
       }
       if(contact !== null){
-        shot.active=false;shot.root.visible=false;onHit(target.root,impactPoint.clone());continue;
+        shot.active=false;shot.alive=false;shot.root.visible=false;onHit(target.root,impactPoint.clone());continue;
       }
-      if(shot.age>=8){shot.active=false;shot.root.visible=false;}
+      if(shot.age>=25){shot.active=false;shot.alive=false;shot.root.visible=false;}
     }
+    trails?.update(dt);
   }
   function fire() {
     if(!enabled||!locked||count<=0||!asset||!getTargets().some(target=>target.root===locked))return false;
     const shot=shots.find(item=>!item.active);if(!shot)return false;
-    shot.target=locked;shot.active=true;shot.age=0;shot.root.visible=true;
+    shot.target=locked;shot.active=true;shot.alive=true;shot.age=0;shot.root.visible=true;
+    flashTime=LOCK_TIME;lockTime=LOCK_TIME;reticlePosition.copy(locked.position);
     shot.direction.copy(forwardAxis).applyQuaternion(player.quaternion).normalize();
-    shot.root.position.copy(player.position).addScaledVector(shot.direction,8);
+    shot.root.position.set(shots.indexOf(shot)===0 ? -2.2 : 2.2,-.8,-8).applyQuaternion(player.quaternion).add(player.position);
     shot.root.quaternion.setFromUnitVectors(forwardAxis,shot.direction);
-    shot.lastTarget.copy(locked.position);count--;return true;
+    shot.lastTarget.copy(locked.position);shot.velocity.copy(shot.direction).multiplyScalar(MIN_SPEED);trails?.seed(shot);
+    if(random()<.15) onEvasion(locked,shot.root.position.clone());
+    count--;return true;
   }
-  return {setLevel,setCount,setAsset,update,fire,clearShots,shots,get count(){return count},get lock(){return locked},get ready(){return !!asset}};
+  return {setLevel,setCount,setAsset,update,fire,clearShots,shots,get count(){return count},get lock(){return locked && getTargets().some(target=>target.root===locked && target.root.visible) ? locked : null},get reticleTarget(){return locked ? reticlePosition : null},get flashing(){return flashTime>0},get trails(){return trails},get ready(){return !!asset}};
 }

@@ -43,3 +43,23 @@ test('a real damage fault starts intermittently and clears as the hull recovers'
     assert.equal(enemy.maneuverDamage.state.intensity,0,'repair to the threshold clears the fault');
   } finally {await server.close()}
 });
+
+
+test('a torpedo evasion produces a bounded lateral maneuver and expires', async () => {
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});
+  try {
+    const {EnemySquadron,EnemyType}=await server.ssrLoadModule('/src/enemy.ts');
+    const squad=new EnemySquadron({},new THREE.Scene(),'',{},false);
+    function make(){return {type:EnemyType.Fighter,root:new THREE.Object3D(),velocity:new THREE.Vector3(0,0,-80),
+      archetype:squad.archetypes[EnemyType.Fighter],health:4,orbitAngle:.2,radiusOffset:0,wanderPhase:.2,wanderSpeed:.2,
+      formationOffset:new THREE.Vector3(),approachProgress:1,arrivalGraceUntil:1};}
+    const evader=make(), control=make();evader.root.position.z=-100;control.root.position.z=-100;
+    squad.enemies.push(evader);squad.requestTorpedoEvasion(evader.root,new THREE.Vector3());
+    assert.ok(evader.torpedoDodge);const d=evader.torpedoDodge.direction.clone();assert.ok(Math.abs(d.z)<.001);
+    squad.enemies.length=0;const target=new THREE.Vector3(0,0,-300);
+    squad.updateMovement(evader,.1,target,[],false,false,false);squad.updateMovement(control,.1,target,[],false,false,false);
+    assert.ok(evader.root.position.distanceTo(control.root.position)>.01);
+    for(let i=0;i<20;i++)squad.updateMovement(evader,.1,target,[],false,false,false);
+    assert.ok(evader.torpedoDodge.remaining<=0);assert.ok(evader.velocity.length()<=evader.archetype.maxSpeed);
+  } finally {await server.close()}
+});

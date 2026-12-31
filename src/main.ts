@@ -420,6 +420,7 @@ function showPickupNotice(message: string): void {
 const torpedoes = createTorpedoSystem({
   scene, player: player.root, camera,
   getTargets: () => enemies.getAllyTargets(),
+  onEvasion: (target: THREE.Object3D, launch: THREE.Vector3) => enemies.requestTorpedoEvasion(target, launch),
   onHit: (target: THREE.Object3D, point: THREE.Vector3) => {
     enemies.hitByTorpedoBlast(point, onEnemyDestroyed, { directTarget: target, isBlocked: hitBattlefieldWreck });
     explosions.trigger(point, 24, undefined, { scaleMultiplier: .7, intensity: 1 });
@@ -483,7 +484,8 @@ function updateTorpedoHud(): void {
   const locked = !!torpedoes.lock && torpedoes.count > 0 && torpedoes.ready;
   updateTorpedoAmmoHud({ panel: torpedoPanel, icons: torpedoIcons, level, count: torpedoes.count, assetPath: ASSETS_PATH });
   if (mobile) { mobile.hidden = level !== 2; mobile.disabled = !locked || !gameStarted || isWavePresentation(); }
-  crosshairEl?.classList.toggle('torpedo-locked', locked);
+  crosshairEl?.classList.toggle('torpedo-locked', locked || torpedoes.flashing);
+  crosshairEl?.classList.toggle('torpedo-fired', torpedoes.flashing);
 }
 const inputController = createInputController(renderer.domElement, () => { if (!arrivalControlLocked && !levelLoading) player.shoot(performance.now()); }, activateTurbo, fireTorpedo);
 const waveScheduler = createPausableScheduler();
@@ -941,8 +943,13 @@ function updateCrosshair(delta: number) {
     crosshair: projBase, width: window.innerWidth, height: window.innerHeight});
   updateTorpedoHud();
   if (arrivalControlLocked) return;
-  const baseX = ((projBase.x + 1) / 2) * 100;
-  const baseY = ((-projBase.y + 1) / 2) * 100;
+  let aim = projBase;
+  if (torpedoes.reticleTarget) {
+    const target = torpedoes.reticleTarget.clone().project(camera);
+    if (target.z >= -1 && target.z <= 1) { target.x = THREE.MathUtils.clamp(target.x, -.96, .96); target.y = THREE.MathUtils.clamp(target.y, -.96, .96); aim = target; }
+  }
+  const baseX = ((aim.x + 1) / 2) * 100;
+  const baseY = ((-aim.y + 1) / 2) * 100;
   crosshairEl.style.left = `${baseX}%`;
   crosshairEl.style.top = `${baseY}%`;
 }

@@ -21,7 +21,7 @@ test('only level two equips two shots; aiming is bounded to visible enemies near
   assert.equal(system.count,0);assert.equal(system.lock,null);assert.equal(system.fire(),false);
   system.setLevel(2);update();assert.equal(system.count,2);assert.equal(system.lock,root);
   root.position.x=18;update();assert.equal(system.lock,root,'a modest near-reticle offset is assisted');
-  root.position.x=150;update();assert.equal(system.lock,null,'distant off-axis ships are not magnetically captured');
+  root.position.x=150;for(let i=0;i<21;i++)update(.1);assert.equal(system.lock,null,'the temporary lock expires even when the target moves away');
   assert.equal(system.fire(),false);assert.equal(system.count,2,'a shot without a lock cannot waste ammunition');
   root.position.set(0,0,100);update();assert.equal(system.lock,null,'ships behind the player are not targeted');
   root.position.set(0,0,-3000);update();assert.equal(system.lock,null,'targets outside range are not captured');
@@ -60,4 +60,36 @@ test('detonation points stay at the collision rather than beyond the ship or obs
   beyond.system.setLevel(2);beyond.update();assert.ok(beyond.system.fire());
   for(let i=0;i<30&&!beyond.hits.length;i++)beyond.update(.1);
   assert.equal(beyond.hits.length,1,'an obstacle behind the target does not intercept its hit');
+});
+
+
+test('lock sticks to the target for two seconds and flashes for two seconds after launch', async()=>{
+  const {system,root,update}=await setup({random:()=>.9});system.setLevel(2);update();
+  root.position.x=100;update(.1);assert.equal(system.lock,root);assert.ok(system.reticleTarget);
+  assert.ok(system.fire());assert.equal(system.flashing,true);assert.equal(system.reticleTarget.x,100);
+  for(let i=0;i<19;i++)update(.1);assert.equal(system.flashing,true);
+  for(let i=0;i<2;i++)update(.1);assert.equal(system.flashing,false);assert.equal(system.lock,null);assert.equal(system.reticleTarget,null);
+});
+
+test('missile launches beside the X-wing, visibly homes and travels at least 150% of moving target speed', async()=>{
+  const {system,root,targets,update,hits}=await setup({random:()=>.9});system.setLevel(2);targets[0].velocity=new THREE.Vector3(0,0,-300);update();
+  assert.ok(system.fire());const shot=system.shots[0],start=shot.root.position.clone();
+  assert.ok(Math.abs(start.x)>0 && start.z<0);assert.equal(shot.root.visible,true);
+  root.position.z-=18;update(.06);assert.ok(system.trails.group.geometry.drawRange.count >= 2, 'the wake begins at launch');
+  for(let i=0;i<90&&!hits.length;i++){root.position.z-=30;update(.1);}
+  assert.ok(hits.length,'guided missile catches an enemy moving away');
+  assert.ok(shot.speed>=450,'the speed is at least 150% of the target speed');
+  assert.ok(system.trails,'a pooled world-space exhaust trail is attached');
+});
+
+test('evasion is requested for only the low-probability roll', async()=>{
+  let evasions=0;const evading=await setup({random:()=>.149,onEvasion:()=>evasions++});evading.system.setLevel(2);evading.update();evading.system.fire();
+  assert.equal(evasions,1);
+  const normal=await setup({random:()=>.15,onEvasion:()=>evasions++});normal.system.setLevel(2);normal.update();normal.system.fire();assert.equal(evasions,1);
+});
+
+
+test('an empty launcher cannot drag the normal aiming reticle onto enemies', async()=>{
+  const {system,update}=await setup();system.setLevel(2);system.setCount(0);update();
+  assert.equal(system.lock,null);assert.equal(system.reticleTarget,null);
 });

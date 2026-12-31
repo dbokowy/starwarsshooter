@@ -24,6 +24,13 @@ export function createFighterTrails({ fighters, group, camera = null, maxDistanc
   function clearHistory(h) { h.head = 0; h.count = 0; h.elapsed = 0; h.clock = 0; h.burst = 0; h.cooldown = 0; h.initialized = false; }
   function reset() { histories.forEach(clearHistory); geometry.setDrawRange(0, 0); }
   function clear(fighter) { const i = fighters.indexOf(fighter); if (i >= 0) clearHistory(histories[i]); }
+  // Seed the first sample at launch so short-lived missiles leave a wake immediately.
+  function seed(fighter) {
+    const i = fighters.indexOf(fighter); if (i < 0) return;
+    const h = histories[i]; clearHistory(h); h.points[0].copy(fighter.position);
+    if (fighter.velocity.lengthSq() > 0) h.points[0].addScaledVector(fighter.velocity, -(fighter.trailOffset ?? 10) / fighter.velocity.length());
+    h.times[0] = 0; h.count = 1;
+  }
   function update(delta) {
     const dt = Math.min(Math.max(delta, 0), .1);
     if (camera) { camera.updateMatrixWorld(); camera.getWorldPosition(cameraPosition); frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
@@ -93,5 +100,5 @@ export function createFighterTrails({ fighters, group, camera = null, maxDistanc
     }
     geometry.setDrawRange(0, vertices); positionAttribute.needsUpdate = true; colorAttribute.needsUpdate = true;
   }
-  return { group: lines, update, reset, clear };
+  return { group: lines, update, reset, clear, seed };
 }
