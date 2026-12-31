@@ -43,6 +43,7 @@ import { loadSettings, saveSettings, normalizeSettings, difficultySpread, cruise
 import { createSettingsPanel } from './settings-panel.js';
 import { graphicsProfile } from './graphics-quality.js';
 import { createPausableScheduler } from './pausable-scheduler.js';
+import { scheduleWaveRetry } from './respawn-flow.js';
 import { setElectricEffectsEnabled } from './electric-damage.js';
 import { Hud } from './hud.js';
 import { PlayerController } from './player.js';
@@ -155,7 +156,7 @@ const cruiserAttack = createCruiserAttack({
   getAimMultiplier: () => cruiserAimMultiplier(gameSettings.difficulty),
   onWarning: (visible: boolean) => { if (cruiserWarning) cruiserWarning.hidden = !visible; },
   onPlayerHit: () => {
-    if (!immortal && !arrivalControlLocked && gameStarted && level === 1) handlePlayerDestroyed();
+    if (!immortal && !arrivalControlLocked && !respawnGrace && gameStarted && level === 1) handlePlayerDestroyed();
   },
   onAsteroidHit: (asteroid: Asteroid) => {
     const index = asteroids.indexOf(asteroid);
@@ -184,7 +185,7 @@ const capitalDefense = createCapitalDefense({
   hitObstacle: (from: THREE.Vector3, to: THREE.Vector3, radius: number) =>
     destroyedCapital.hitSegment(from, to, radius) ? wreckShield : debrisController.hitSegment(from, to, radius),
   onFighterHit: (craft: any) => {
-    if (craft.kind === 'player') { if (!immortal && gameStarted) handlePlayerDestroyed(); }
+    if (craft.kind === 'player') { if (!immortal && !respawnGrace && gameStarted) handlePlayerDestroyed(); }
     else if (craft.kind === 'ally') {
       alliedSquadron?.takeDamage(craft.root, 1000);
     } else {
@@ -383,7 +384,8 @@ let lastResultWasLoss = false;
 let winTimer: number | null = null;
 let regenTimer: number | null = null;
 let allyReinforcementTimer: number | null = null;
-let respawnTimer: number | null = null;
+let pendingRespawn: { cancel: () => void } | null = null;
+let respawnGrace = false;
 let debugWaveSequence = 0;
 let firstWaveTimer: number | null = null;
 let wave = 1;
@@ -822,7 +824,7 @@ function update() {
   if (level === 2) {
     debrisController.update(elapsed);
     destroyedCapital.update(elapsed);
-    if (gameStarted && !player.isDestroyed() && !arrivalControlLocked && !freeFlight) {
+    if (gameStarted && !player.isDestroyed() && !arrivalControlLocked && !freeFlight && !respawnGrace) {
       const wreck = debrisController.hitPlayer(prevPlayerPos, player.root.position, player.collisionRadius);
       if (wreck || destroyedCapital.hitSegment(prevPlayerPos, player.root.position, player.collisionRadius)) {
         explosions.trigger(wreck?.position ?? player.root.position, player.collisionRadius * 1.6);
@@ -836,11 +838,11 @@ function update() {
     if (gameStarted && !player.isDestroyed() && !arrivalControlLocked) ambientSquadrons.hitPlayerBullets(player.bullets, delta);
   }
   cruiserAttack.update(delta, {
-    enabled: cruiserWaveUnlocked(level, activeWave) && gameStarted && !player.isDestroyed() && enemyFireEnabled && !freeFlight && (!resultModal || resultModal.classList.contains('hidden')),
+    enabled: cruiserWaveUnlocked(level, activeWave) && gameStarted && !player.isDestroyed() && enemyFireEnabled && !freeFlight && !respawnGrace && (!resultModal || resultModal.classList.contains('hidden')),
     paused: arrivalControlLocked, previousPlayerPosition: prevPlayerPos, playerRadius: player.collisionRadius
   });
   capitalDefense.update(delta, {
-    enabled: level === 2 && gameStarted && !player.isDestroyed() && !freeFlight && (!resultModal || resultModal.classList.contains('hidden')),
+    enabled: level === 2 && gameStarted && !player.isDestroyed() && !freeFlight && !respawnGrace && (!resultModal || resultModal.classList.contains('hidden')),
     paused: arrivalControlLocked, imperialEnabled: enemyFireEnabled
   });
   if (level === 1) {
@@ -1052,7 +1054,7 @@ function showControlsModal() {
 }
 
 function onPlayerHit(damageMultiplier: number = 1): void {
-  if (immortal || freeFlight || arrivalControlLocked) return;
+  if (immortal || freeFlight || arrivalControlLocked || respawnGrace) return;
   const damage = PLAYER_CONFIG.maxHealth * 0.05 * damageMultiplier; // 1/20th of max
   const destroyed = player.takeDamage(damage);
   if (destroyed) {
@@ -1208,10 +1210,7 @@ function showResult(text: string, isLoss: boolean): void {
 
 function clearWinTimer(): void {
   debugWaveSequence++;
-  if (respawnTimer !== null) {
-    waveScheduler.clear(respawnTimer);
-    respawnTimer = null;
-  }
+  pendingRespawn?.cancel(); pendingRespawn = null; respawnGrace = false;
   if (winTimer !== null) {
     waveScheduler.clear(winTimer);
     winTimer = null;
@@ -1476,6 +1475,9 @@ function handlePlayerDestroyed(skipExplosion: boolean = false): void {
   resetPowerups();
   torpedoes.clearShots();
   arrivalControlLocked = false;
+  followingWaveArrival = false; arrivalFocusUntil = 0; waveArrivalHoldUntil = 0;
+  arrivalFocusTarget = null; arrivalFocusCamera = null; arrivalFocusUp = null; arrivalFocusQueued = null;
+  pendingFocusTypes = []; presentedEnemyType = null;
   if (!player.isDestroyed()) {
     player.destroy();
   }
@@ -1496,26 +1498,39 @@ function handlePlayerDestroyed(skipExplosion: boolean = false): void {
   enemies.getProjectileMeshes().forEach(projectile => { projectile.visible = false; });
   showPickupNotice(`Utracono życie · pozostało ${lives.remaining}`);
   const sequence = debugWaveSequence;
-  respawnTimer = waveScheduler.set(async () => {
-    respawnTimer = null;
-    if (sequence !== debugWaveSequence || level !== retryLevel || lives.remaining <= 0) return;
-    player.reset();
-    torpedoes.setLevel(level);
-    if (level === 2 && deathStar) moveFlightTowardBackdrop(player.root, deathStar, DEATH_STAR_REFERENCE_POSITION);
-    resetFlightView(camera, player.root, smoothedLook, prevPlayerPos, CAMERA_RIG.cameraOffset, CAMERA_RIG.lookOffset);
-    if (!lives.revive()) return;
-    gameStarted = true;
-    const retry = jumpToDebugWave(retryWave);
-    const retrySequence = debugWaveSequence;
-    try {
-      if (!await retry && debugWaveSequence === retrySequence && gameStarted && level === retryLevel && !player.isDestroyed()) throw new Error('Nie udało się wznowić fali');
-    } catch (error) {
-      if (debugWaveSequence !== retrySequence) return;
-      console.error('Wave retry failed:', error);
-      gameStarted = false;
-      showResult('Nie udało się wznowić fali', true);
+  const isValid = () => sequence === debugWaveSequence && level === retryLevel && lives.remaining > 0 && !freeFlight;
+  respawnGrace = true;
+  pendingRespawn = scheduleWaveRetry({ scheduler: waveScheduler, isValid,
+    onRespawn: async () => {
+      if (!await enemies.reset(0, player)) throw new Error('Nie udało się oczyścić poprzedniej fali');
+      await waitForSettingsClose();
+      if (!isValid()) return false;
+      player.reset(); torpedoes.setLevel(level);
+      if (level === 2 && deathStar) moveFlightTowardBackdrop(player.root, deathStar, DEATH_STAR_REFERENCE_POSITION);
+      resetFlightView(camera, player.root, smoothedLook, prevPlayerPos, CAMERA_RIG.cameraOffset, CAMERA_RIG.lookOffset);
+      if (!lives.revive()) return false;
+      gameStarted = true;
+      if (level === 2) alliedSquadron?.setEncounter(2, retryWave);
+      showPickupNotice('Statek odrodzony · fala wróci za 5 s');
+      return true;
+    },
+    onWave: async () => {
+      respawnGrace = false;
+      const retry = jumpToDebugWave(retryWave);
+      const retrySequence = debugWaveSequence;
+      try {
+        if (!await retry && debugWaveSequence === retrySequence && gameStarted && level === retryLevel && !player.isDestroyed()) throw new Error('Nie udało się wznowić fali');
+      } catch (error) {
+        if (debugWaveSequence !== retrySequence) return;
+        console.error('Wave retry failed:', error); gameStarted = false;
+        showResult('Nie udało się wznowić fali', true);
+      }
+    },
+    onError: (error: unknown) => {
+      console.error('Respawn failed:', error); respawnGrace = false; gameStarted = false;
+      showResult('Nie udało się odrodzić statku', true);
     }
-  }, 2000);
+  });
 }
 
 function handleVictory(): void {
@@ -1712,12 +1727,13 @@ function handleAsteroidBulletHits(): void {
 }
 
 function handleAsteroidCollisions(onEnemyDestroyedCb: (type: EnemyType) => void): void {
+  if (!gameStarted) return;
   for (let i = asteroids.length - 1; i >= 0; i -= 1) {
     const ast = asteroids[i];
     const pos = ast.mesh.position;
 
     // player collision
-    if (!arrivalControlLocked && !player.isDestroyed() && segmentHitsSphere(prevPlayerPos, player.root.position, pos, ast.radius + player.collisionRadius)) {
+    if (!arrivalControlLocked && !respawnGrace && !player.isDestroyed() && segmentHitsSphere(prevPlayerPos, player.root.position, pos, ast.radius + player.collisionRadius)) {
       explosions.trigger(pos, player.collisionRadius * 1.6);
       player.destroy();
       handlePlayerDestroyed(true);
