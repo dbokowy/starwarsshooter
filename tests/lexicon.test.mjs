@@ -17,6 +17,11 @@ test('level-two lexicon describes all six waves and the final shuttle', () => {
   assert.match(LEXICON_ENTRIES.find(entry=>entry.id==='lambda').paragraphs.join(' '),/szóstej fali/);
 });
 
+test('lexicon describes the level-one escort and expanded final waves', () => {
+  assert.match(LEXICON_ENTRIES.find(entry=>entry.id==='wingmen').paragraphs.join(' '),/pierwszej mapie.*przed czwartą falą/);
+  assert.match(LEXICON_ENTRIES.find(entry=>entry.id==='waves').paragraphs.join(' '),/5, 6 i 7 przeciwników/);
+});
+
 test('encyklopedia obejmuje statki i kluczowe mechaniki obecne w grze', () => {
   const ids = new Set(LEXICON_ENTRIES.map(entry => entry.id));
   for (const id of ['xwing','wingmen','tie-fighter','tie-ln','tie-in','tie-advanced','lambda','imperial-destroyers','venator','frigate','flight','waves','weapons','torpedoes','pickups','terrain','death-star','wreck','capital-battle']) assert.ok(ids.has(id), `Brakuje hasła ${id}`);

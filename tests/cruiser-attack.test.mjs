@@ -7,12 +7,32 @@ function setup(random = () => .5) {
   const scene = new THREE.Scene(), player = new THREE.Object3D();
   const destroyer = new THREE.Mesh(new THREE.BoxGeometry(200, 100, 150), new THREE.MeshBasicMaterial());
   destroyer.position.set(0,0,-1000); scene.add(destroyer); scene.updateMatrixWorld(true);
-  const asteroids = [], hits = [], warnings = [];
-  const attack = createCruiserAttack({ scene, player, getDestroyer: () => destroyer, getAsteroids: () => asteroids,
+  const asteroids = [], hits = [], warnings = [], allies = [];
+  const attack = createCruiserAttack({ scene, player, getDestroyer: () => destroyer, getAsteroids: () => asteroids, getAllies: () => allies,
     onPlayerHit: () => hits.push('player'), onAsteroidHit: ast => { hits.push(ast); asteroids.splice(asteroids.indexOf(ast), 1); },
+    onAllyHit: root => { hits.push(root); allies.splice(allies.indexOf(root),1); },
     onWarning: visible => warnings.push(visible), random });
-  return {scene, player, destroyer, asteroids, hits, warnings, attack};
+  return {scene, player, destroyer, asteroids, allies, hits, warnings, attack};
 }
+
+test('first-level cruiser projectiles hit a wingman once and obstacles provide cover', () => {
+  const f=setup(), ally=new THREE.Object3D();ally.position.set(0,0,-500);f.allies.push(ally);
+  assert.ok(f.attack.fireAt(f.player.position));
+  for(let i=0;i<5;i++)f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position});
+  assert.deepEqual(f.hits,[ally]);
+  const g=setup(),protectedAlly=new THREE.Object3D();protectedAlly.position.set(0,0,-400);g.allies.push(protectedAlly);
+  const asteroid={mesh:new THREE.Object3D(),radius:20};asteroid.mesh.position.set(0,0,-700);g.asteroids.push(asteroid);
+  assert.ok(g.attack.fireAt(g.player.position));
+  for(let i=0;i<5;i++)g.attack.update(.1,{enabled:true,previousPlayerPosition:g.player.position});
+  assert.deepEqual(g.hits,[asteroid]);
+});
+
+test('moving wingmen use swept collision against first-level cruiser fire', () => {
+  const f=setup(), ally=new THREE.Object3D();ally.position.set(-40,0,-500);f.allies.push(ally);
+  assert.ok(f.attack.fireAt(f.player.position));f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position});
+  ally.position.x=10;f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position});
+  assert.deepEqual(f.hits,[ally]);
+});
 
 test('the first-level cruiser fires two paired volleys from distinct hull points', () => {
   const f=setup(),events=[]; f.attack.onVolley = event => events.push(event);

@@ -37,6 +37,9 @@ test('level-two reinforcements have seven seconds to arrive before the next wave
   assert.equal(flow.reinforcementDelay(2, 10000), 3000);
   assert.equal(flow.reinforcementDelay(2, 3000), 0);
   assert.equal(flow.reinforcementDelay(1, 10000), null);
+  assert.equal(flow.reinforcementDelay(1, 10000, 3), null);
+  assert.equal(flow.reinforcementDelay(1, 10000, 4), 3000);
+  assert.equal(flow.reinforcementDelay(1, 10000, 6), 3000);
 });
 
 test('the level-two Lambda gets one presentation without replaying first-level enemy introductions', () => {
@@ -59,6 +62,12 @@ test('presentation camera converges promptly at both high and low frame rates', 
 test('level one progresses through six waves then enters level two', () => {
   assert.deepEqual(nextEncounter(1, 5), { level: 1, wave: 6 });
   assert.deepEqual(nextEncounter(1, 6), { level: 2, wave: 1 });
+});
+test('first-level late waves grow with one wingman and keep the final Advanced fighter', () => {
+  assert.deepEqual(flow.debugWave(1,3),{fighters:3,interceptors:0,includeAlpha:false,includeShuttle:false});
+  assert.deepEqual(flow.debugWave(1,4),{fighters:3,interceptors:2,includeAlpha:false,includeShuttle:false});
+  assert.deepEqual(flow.debugWave(1,5),{fighters:3,interceptors:3,includeAlpha:false,includeShuttle:false});
+  assert.deepEqual(flow.debugWave(1,6),{fighters:4,interceptors:3,includeAlpha:true,includeShuttle:false});
 });
 test('level two progresses through six increasingly challenging waves before victory', () => {
   for(let wave=1;wave<6;wave++) assert.deepEqual(nextEncounter(2,wave), {level:2,wave:wave+1});

@@ -14,7 +14,7 @@ import { createCapitalDefense } from './capital-defense.js';
 import { createSpaceDust, createStarfield, createSun, loadEnvironment, loadStarDestroyer, setupLights } from './environment.js';
 import { setEnvironmentLightingLevel } from './environment-lighting.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { nextEncounter, levelTwoWave, debugWave, FIRST_WAVE_DELAY_MS, ALLY_REINFORCEMENT_LEAD_MS, reinforcementDelay, presentationTypes, presentationBlend, enemyPresentationCaption, createLives, resultRetryLevel, cruiserWaveUnlocked, deathStarWaveUnlocked, levelTwoImperialFireUnlocked } from './level-flow.js';
+import { nextEncounter, levelTwoWave, debugWave, FIRST_WAVE_DELAY_MS, ALLY_REINFORCEMENT_LEAD_MS, allyCountForEncounter, reinforcementDelay, presentationTypes, presentationBlend, enemyPresentationCaption, createLives, resultRetryLevel, cruiserWaveUnlocked, deathStarWaveUnlocked, levelTwoImperialFireUnlocked } from './level-flow.js';
 import { carryFlightCamera, FLIGHT_CAMERA_NEAR, flightCameraBlend, mobileFlightFov, moveFlightTowardBackdrop, resetFlightView } from './level-view.js';
 import { createLevelIntro, firstLevelStartQuaternion } from './level-intro.js';
 import { getLevelTwoLoadingTip, LEVEL_TWO_MIN_LOADING_MS, prepareLevelAssets } from './level-loading.js';
@@ -140,6 +140,8 @@ let wreckCloseup = false;
 let sun: THREE.Mesh | null = null;
 type Asteroid = { mesh: THREE.Object3D; radius: number };
 const asteroids: Asteroid[] = [];
+const hitAllyProjectileAsteroid = (from: THREE.Vector3, to: THREE.Vector3): boolean =>
+  asteroids.some(asteroid => segmentHitsSphere(from, to, asteroid.mesh.position, asteroid.radius));
 type AsteroidPrefab = { scene: THREE.Object3D; radius: number };
 const asteroidPrefabs: AsteroidPrefab[] = [];
 let highlightAsteroids = false;
@@ -156,11 +158,13 @@ const enemies = new EnemySquadron(loader, scene, ASSETS_PATH, explosions, IS_MOB
 const cruiserWarning = document.getElementById('cruiser-warning') as HTMLElement | null;
 const cruiserAttack = createCruiserAttack({
   scene, player: player.root, getDestroyer: () => destroyer, getAsteroids: () => asteroids,
+  getAllies: () => alliedSquadron?.getCombatRoots() ?? [],
   getAimMultiplier: () => cruiserAimMultiplier(gameSettings.difficulty),
   onWarning: (visible: boolean) => { if (cruiserWarning) cruiserWarning.hidden = !visible; },
   onPlayerHit: () => {
     if (!immortal && !arrivalControlLocked && !respawnGrace && gameStarted && level === 1) handlePlayerDestroyed();
   },
+  onAllyHit: (root: THREE.Object3D) => alliedSquadron?.takeDamage(root, 1000),
   onAsteroidHit: (asteroid: Asteroid) => {
     const index = asteroids.indexOf(asteroid);
     if (index < 0) return;
@@ -268,7 +272,7 @@ function updateAllyIcons(statuses: AllyStatus[]): void {
 function onAllyHit(root: THREE.Object3D, damageMultiplier: number): void { alliedSquadron?.takeDamage(root, PLAYER_CONFIG.maxHealth * .05 * damageMultiplier); }
 function updateAllyDirectionIndicators(): void {
   if (isWavePresentation()) { allyDirections.forEach(node => { node.hidden = true; }); return; }
-  const targets = level === 2 && gameStarted && !player.isDestroyed() ? alliedSquadron?.getIndicatorTargets() : null;
+  const targets = gameStarted && !player.isDestroyed() ? alliedSquadron?.getIndicatorTargets() : null;
   if (!targets) { allyDirections.forEach(node => { node.hidden = true; }); return; }
   camera.updateMatrixWorld();
   const rect = renderer.domElement.getBoundingClientRect();
@@ -777,9 +781,9 @@ function update() {
   if (!arrivalControlLocked) player.updateBullets(delta, level === 2 ? hitPlayerDebris : undefined);
   if (gameStarted && !player.isDestroyed()) {
     if (level === 2 && !arrivalControlLocked && !freeFlight) wreckEnemyCollisions.snapshot(enemies);
-    enemies.update(delta, player, camera, buildObstacles(), now, onPlayerHit, onEnemyDestroyed, showEnemyBars, level === 2 ? alliedSquadron?.getCombatRoots() : undefined, level === 2, onAllyHit, arrivalControlLocked, level === 2 ? hitBattlefieldWreck : undefined, followingWaveArrival);
+    enemies.update(delta, player, camera, buildObstacles(), now, onPlayerHit, onEnemyDestroyed, showEnemyBars, alliedSquadron?.getCombatRoots(), level === 2, onAllyHit, arrivalControlLocked, level === 2 ? hitBattlefieldWreck : undefined, followingWaveArrival);
     if (level === 2 && !arrivalControlLocked && !freeFlight && gameStarted) wreckEnemyCollisions.resolve(enemies, hitBattlefieldWreck, onEnemyDestroyed);
-    if (level === 2) alliedSquadron?.update(delta, elapsed, arrivalControlLocked, hitBattlefieldWreck);
+    alliedSquadron?.update(delta, elapsed, arrivalControlLocked, level === 2 ? hitBattlefieldWreck : hitAllyProjectileAsteroid);
     if (followingWaveArrival) {
       const progress = (now - waveArrivalStarted) / waveArrivalDurationMs;
       const roots = enemies.getEnemyRoots();
@@ -1407,17 +1411,19 @@ async function jumpToDebugWave(requested: number): Promise<boolean> {
   enemies.cancelPendingReset(); enemies.setActive(false); winPending = false;
   arrivalControlLocked = false;
   arrivalFocusUntil = 0; followingWaveArrival = false; arrivalFocusTarget = null; arrivalFocusCamera = null; arrivalFocusUp = null; arrivalFocusQueued = null;
-  if (currentLevel === 2 && alliedSquadron) {
-    const status = alliedSquadron.getStatus(), required = requested >= 3 ? 2 : 1;
+  const required = allyCountForEncounter(currentLevel, requested);
+  if (required) ensureAlliedSquadron();
+  if (required && alliedSquadron) {
+    const status = alliedSquadron.getStatus();
     const waitingForArrival = status.length < required || status.slice(0, required).some(ship => !ship.alive || ship.arriving);
     alliedSquadron.setEncounter(currentLevel, requested);
     if (waitingForArrival) {
-      if (!await enemies.reset(0, player, undefined, 0, false, EnemyType.Patrol, true, getDeathStarApproach())) return false;
+      if (!await enemies.reset(0, player, undefined, 0, false, currentLevel === 2 ? EnemyType.Patrol : EnemyType.Fighter, currentLevel === 2, currentLevel === 2 ? getDeathStarApproach() : undefined)) return false;
       resetEnemyIcons([]);
       await new Promise(resolve => waveScheduler.set(resolve, ALLY_REINFORCEMENT_LEAD_MS));
       if (sequence !== debugWaveSequence || level !== currentLevel || !gameStarted || player.isDestroyed()) return false;
     }
-  }
+  } else alliedSquadron?.setEncounter(currentLevel, requested);
   const ready = await enemies.reset(encounter.fighters, player, currentLevel === 1 ? destroyer?.position : undefined,
     encounter.interceptors, encounter.includeAlpha, currentLevel === 2 ? EnemyType.Patrol : EnemyType.Fighter,
     currentLevel === 2, currentLevel === 2 ? getDeathStarApproach() : undefined, encounter.includeShuttle);
@@ -1529,7 +1535,8 @@ function handlePlayerDestroyed(skipExplosion: boolean = false): void {
       resetFlightView(camera, player.root, smoothedLook, prevPlayerPos, CAMERA_RIG.cameraOffset, CAMERA_RIG.lookOffset);
       if (!lives.revive()) return false;
       gameStarted = true;
-      if (level === 2) alliedSquadron?.setEncounter(2, retryWave);
+      if (allyCountForEncounter(level, retryWave)) ensureAlliedSquadron();
+      alliedSquadron?.setEncounter(level, retryWave);
       showPickupNotice('Statek odrodzony · fala wróci za 5 s');
       return true;
     },
@@ -1569,10 +1576,12 @@ function scheduleNextWave(fighters: number, interceptors: number = 0, includeAlp
   const sequence = debugWaveSequence, scheduledLevel = level, scheduledWave = wave;
   const waveDelayMs = 10000;
   const regenLeadMs = 3000;
-  const allyDelay = reinforcementDelay(level, waveDelayMs);
+  const allyDelay = reinforcementDelay(level, waveDelayMs, wave);
   if (allyDelay !== null) allyReinforcementTimer = waveScheduler.set(() => {
     allyReinforcementTimer = null;
-    if (sequence === debugWaveSequence && level === scheduledLevel && wave === scheduledWave && gameStarted && !player.isDestroyed()) alliedSquadron?.setEncounter(scheduledLevel, scheduledWave);
+    if (sequence === debugWaveSequence && level === scheduledLevel && wave === scheduledWave && gameStarted && !player.isDestroyed()) {
+      ensureAlliedSquadron(); alliedSquadron?.setEncounter(scheduledLevel, scheduledWave);
+    }
   }, allyDelay);
   regenTimer = waveScheduler.set(() => {
     player.fullyHeal();
@@ -1602,27 +1611,9 @@ async function advanceWave(): Promise<void> {
   if (!next) { handleVictory(); return; }
   if (next.level === 2 && level === 1) { await startLevelTwo(); return; }
   wave = next.wave;
-  if (level === 2) {
-    const encounter = levelTwoWave(wave);
-    if (encounter) scheduleNextWave(encounter.fighters, encounter.interceptors, encounter.includeAlpha, encounter.includeShuttle ?? false);
-    else handleVictory();
-    return;
-  }
-  if (wave === 1) {
-    scheduleNextWave(1); // 1 Fighter
-  } else if (wave === 2) {
-    scheduleNextWave(2); // 2 Fighters
-  } else if (wave === 3) {
-    scheduleNextWave(3); // 3 Fighters
-  } else if (wave === 4) {
-    scheduleNextWave(2, 1); // 2 Fighters + 1 Interceptor
-  } else if (wave === 5) {
-    scheduleNextWave(2, 2); // 2 Fighters + 2 Interceptors
-  } else if (wave === 6) {
-    scheduleNextWave(0, 2, true); // TIE-1 (Alpha) + 2 Interceptors
-  } else {
-    handleVictory();
-  }
+  const encounter = debugWave(level, wave);
+  if (encounter) scheduleNextWave(encounter.fighters, encounter.interceptors, encounter.includeAlpha, encounter.includeShuttle);
+  else handleVictory();
 }
 
 function getNearestAsteroidInView(cam: THREE.Camera): number {
@@ -1945,7 +1936,7 @@ function setLevelEnvironment(nextLevel: number): void {
   }
   if (level !== 2) alliedSquadron?.setEncounter(1, 1);
   if (nextWaveSelect) {
-    const lastWave = level === 2 ? 4 : 6;
+    const lastWave = 6;
     for (const option of Array.from(nextWaveSelect.options)) option.hidden = Number(option.value) > lastWave;
     if (Number(nextWaveSelect.value) > lastWave) nextWaveSelect.value = String(lastWave);
   }

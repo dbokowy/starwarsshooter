@@ -4,6 +4,7 @@ import { createElectricDamage } from './electric-damage.js';
 import { createEngineMalfunction } from './player-engine-malfunction.js';
 import { createPlayerDamageVisuals } from './player-damage-visuals.js';
 import { createStatusMark } from './ship-identification.js';
+import { allyCountForEncounter } from './level-flow.js';
 
 // Small, independent combat escorts; their shots only consider the active enemy squadron.
 export function createAlliedSquadron({ scene, player, model, getTargets, hitTarget, createEffects = () => null, camera = null, onStatusChange = () => {}, onDestroyed = () => {}, random = Math.random, maxHealth = 100 }) {
@@ -193,12 +194,12 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
   }
 
   function setEncounter(level, wave) {
-    const count = level === 2 ? (wave >= 3 ? 2 : 1) : 0;
+    const count = allyCountForEncounter(level, wave);
     const previousCount = deployedCount;
     if (!count || !previousCount) { historyHead = 0; historyCount = 0; historyTime = 0; lastHistoryTime = -Infinity; playerSpeed = 0; playerVelocity.set(0, 0, 0); }
     for (const shot of shots) { shot.target = null; shot.mesh.visible = false; }
     ships.forEach((ship, i) => {
-      const keepFlying = level === 2 && i < previousCount && i < count && ship.alive && ship.initialized;
+      const keepFlying = i < previousCount && i < count && ship.alive && ship.initialized;
       ship.effects?.reset?.(); ship.nextFire = 0.12 + i * 0.12;
       ship.engineFault.reset(); ship.damageVisuals?.setHealth(1);
       if (!keepFlying) { ship.initialized = false; ship.arrivalProgress = 0; ship.velocity.set(0, 0, 0); }

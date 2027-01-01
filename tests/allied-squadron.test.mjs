@@ -39,14 +39,14 @@ test('a wingman can shoot throughout the forward hemisphere but never behind it'
   for (const degrees of [-120, 120]) assert.equal(shotAt(degrees), false, `cannot fire behind at ${degrees} degrees`);
 });
 
-test('a wingman can pursue and destroy moving enemies at fast fighter speeds', () => {
+test('a first-level wingman can pursue and destroy moving enemies at fast fighter speeds', () => {
   const scene = new THREE.Scene(), player = new THREE.Object3D();
   const targets = Array.from({length:3}, (_,i) => ({root:new THREE.Object3D(),velocity:new THREE.Vector3(),boundingRadius:6,health:3,phase:i*Math.PI*2/3}));
   let kills = 0, maxSpeed = 0;
   const squad = createAlliedSquadron({scene,player,model:makeModel(),getTargets:()=>targets,hitTarget:root=>{
     const index=targets.findIndex(target=>target.root===root);if(index>=0 && --targets[index].health===0){targets.splice(index,1);kills++;}
   }});
-  squad.setEncounter(2,1);const root=squad.getCombatRoots()[0], previous=new THREE.Vector3(), dt=.02;
+  squad.setEncounter(1,4);const root=squad.getCombatRoots()[0], previous=new THREE.Vector3(), dt=.02;
   for(let frame=0;frame<1750;frame++){
     const t=frame*dt;
     for(const enemy of targets){const a=t*.8+enemy.phase;enemy.root.position.set(Math.cos(a)*150,15*Math.sin(a*.7),-240+Math.sin(a)*110);
@@ -264,20 +264,39 @@ test('the status reports arrival until the wingman reaches formation', () => {
   assert.equal(allies.getStatus()[0].arriving, false);
 });
 
-test('wingmen are unavailable on level one, including after returning from level two', () => {
+test('one wingman joins level one at wave four and level two retains its established roster', () => {
   const scene = new THREE.Scene(), player = new THREE.Object3D();
   const allies = createAlliedSquadron({ scene, player, model: makeModel(), getTargets: () => [], hitTarget: () => {} });
   assert.equal(allies.startIntro, undefined, 'level-one cameo cannot be started');
-  for (const wave of [1, 3, 6]) {
+  for (const wave of [1, 2, 3]) {
     allies.setEncounter(1, wave); allies.update(.1, wave);
     assert.equal(allies.activeCount, 0); assert.equal(allies.group.visible, false);
     assert.equal(allies.getCombatRoots().length, 0);
   }
+  for (const wave of [4,5,6]) {
+    allies.setEncounter(1,wave); allies.update(.1,wave);
+    assert.equal(allies.activeCount,1); assert.equal(allies.getCombatRoots().length,1);
+  }
+  allies.takeDamage(allies.getCombatRoots()[0],100); assert.equal(allies.getStatus()[0].alive,false);
+  allies.setEncounter(1,6); assert.equal(allies.getStatus()[0].alive,true,'a destroyed wingman returns for the next encounter');
   allies.setEncounter(2, 1); allies.update(.1, 1);
   assert.equal(allies.activeCount, 1); assert.equal(allies.group.visible, true);
+  allies.setEncounter(2, 3); assert.equal(allies.activeCount, 2);
   allies.setEncounter(1, 1); allies.update(.1, 2);
   assert.equal(allies.activeCount, 0); assert.equal(allies.group.visible, false);
   assert.equal(allies.activeShots, 0);
+});
+
+test('the first-level wingman stays in flight between waves and returns if destroyed', () => {
+  const scene=new THREE.Scene(),player=new THREE.Object3D();
+  const squad=createAlliedSquadron({scene,player,model:makeModel(),getTargets:()=>[],hitTarget:()=>{}});
+  squad.setEncounter(1,4);for(let t=0;t<5;t+=.05)squad.update(.05,t);
+  const root=squad.getCombatRoots()[0],before=root.position.clone();squad.takeDamage(root,40);
+  squad.setEncounter(1,5);squad.update(.05,5);
+  assert.ok(root.position.distanceTo(before)<15,'surviving wingman is not teleported');
+  assert.equal(squad.getStatus()[0].health,100);
+  squad.takeDamage(root,100);squad.setEncounter(1,6);squad.update(.05,5.1);
+  assert.equal(squad.getStatus()[0].alive,true);assert.ok(root.position.z>40,'replacement arrives from behind');
 });
 
 test('arrival and formation do not teleport when the player changes position abruptly', () => {

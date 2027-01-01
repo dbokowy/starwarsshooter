@@ -1,7 +1,7 @@
 ﻿import * as THREE from 'three';
 
 // Four pooled projectiles form two pairs; each projectile keeps swept collision.
-export function createCruiserAttack({ scene, player, getDestroyer, getAsteroids, onPlayerHit, onAsteroidHit, onWarning = () => {}, onVolley = () => {}, getAimMultiplier = () => 1, random = Math.random }) {
+export function createCruiserAttack({ scene, player, getDestroyer, getAsteroids, getAllies = () => [], onPlayerHit, onAsteroidHit, onAllyHit = () => {}, onWarning = () => {}, onVolley = () => {}, getAimMultiplier = () => 1, random = Math.random }) {
   const speed = 2500, hitRadius = 3.5, up = new THREE.Vector3(0, 1, 0);
   const group = new THREE.Group(); group.name = 'level-one-cruiser-shot'; group.visible = false; scene.add(group);
   const coreGeometry = new THREE.CylinderGeometry(3.2, 3.2, 74, 8), glowGeometry = new THREE.CylinderGeometry(8, 8, 90, 8);
@@ -15,11 +15,16 @@ export function createCruiserAttack({ scene, player, getDestroyer, getAsteroids,
   const shot=shots[0], from=new THREE.Vector3(), end=new THREE.Vector3(), relative=new THREE.Vector3(), relativeDelta=new THREE.Vector3(), centerDelta=new THREE.Vector3();
   const aim=new THREE.Vector3(), center=new THREE.Vector3(), toward=new THREE.Vector3(),right=new THREE.Vector3(),perpendicular=new THREE.Vector3();
   const bounds=new THREE.Box3(), dimensions=new THREE.Vector3(), raycaster=new THREE.Raycaster(), vertex=new THREE.Vector3(), targetPoint=new THREE.Vector3();
+  const previousAllies=new Map();
   let cachedSource=null, muzzles=[], countdown=0, running=false, warning=true, pending=null, elapsed=0;
   const api={group,shot,shots,update,reset,fireAt,onVolley};
   function setWarning(value){if(warning!==value){warning=value;onWarning(value)}}
   function reset(){
-    shots.forEach(s=>{s.active=false;s.node.visible=false});group.visible=false;countdown=16+random()*10;running=false;pending=null;setWarning(false);
+    shots.forEach(s=>{s.active=false;s.node.visible=false});previousAllies.clear();group.visible=false;countdown=16+random()*10;running=false;pending=null;setWarning(false);
+  }
+  function rememberAllies(allies){
+    const live=new Set(allies);for(const root of previousAllies.keys())if(!live.has(root))previousAllies.delete(root);
+    for(const root of allies){let position=previousAllies.get(root);if(!position){position=new THREE.Vector3();previousAllies.set(root,position)}position.copy(root.position)}
   }
   function muzzleFor(source,slot=0){
     if(cachedSource!==source){
@@ -74,22 +79,23 @@ export function createCruiserAttack({ scene, player, getDestroyer, getAsteroids,
   }
   function update(delta,{enabled=true,paused=false,previousPlayerPosition=player.position,playerRadius=6.5}={}){
     if(!enabled){if(running||pending||shots.some(s=>s.active))reset();else setWarning(false);return}
-    running=true;if(paused){group.visible=false;setWarning(false);return}
+    const allies=getAllies();running=true;if(paused){rememberAllies(allies);group.visible=false;setWarning(false);return}
     const dt=Math.min(Math.max(Number.isFinite(delta)?delta:0,0),.1);elapsed+=dt;
     if(pending){pending.wait-=dt;if(pending.wait<=0){shootPair(pending.target,1);pending=null}}
     countdown-=dt;if(!pending&&!shots.some(s=>s.active)&&countdown<=0){if(!fire())countdown=2}
-    let warn=false,hitPlayer=false;
+    let warn=false,hitPlayer=false;const hitAllies=new Set();
     for(const s of shots){
       if(!s.active)continue;s.node.visible=true;from.copy(s.position);end.copy(from).addScaledVector(s.direction,speed*dt);
-      let hitTime=hitPlayer?Infinity:intersectionTime(from,end,previousPlayerPosition,player.position,Math.max(0,playerRadius)+hitRadius),hit=Number.isFinite(hitTime)?'player':null;
+      let hitTime=hitPlayer?Infinity:intersectionTime(from,end,previousPlayerPosition,player.position,Math.max(0,playerRadius)+hitRadius),hit=Number.isFinite(hitTime)?'player':null,hitAlly=null;
+      for(const root of allies){if(hitAllies.has(root))continue;const time=intersectionTime(from,end,previousAllies.get(root)??root.position,root.position,8+hitRadius);if(time<hitTime){hitTime=time;hit='ally';hitAlly=root}}
       for(const asteroid of getAsteroids()){const time=intersectionTime(from,end,asteroid.mesh.position,asteroid.mesh.position,asteroid.radius+hitRadius);if(time<hitTime){hitTime=time;hit=asteroid}}
       if(hit){s.position.copy(from).lerp(end,hitTime);s.node.position.copy(s.position);s.active=false;s.node.visible=false;
-        if(hit==='player'){hitPlayer=true;onPlayerHit(s.position)}else onAsteroidHit(hit,s.position);continue}
+        if(hit==='player'){hitPlayer=true;onPlayerHit(s.position)}else if(hit==='ally'){hitAllies.add(hitAlly);onAllyHit(hitAlly,s.position)}else onAsteroidHit(hit,s.position);continue}
       s.position.copy(end);s.distance+=speed*dt;s.node.position.copy(s.position);toward.subVectors(player.position,s.position);
       if(toward.dot(s.direction)>0&&toward.lengthSq()<6500*6500)warn=true;
       if(s.distance>=s.maxDistance){s.active=false;s.node.visible=false}
     }
-    group.visible=shots.some(s=>s.active);setWarning(warn);
+    rememberAllies(allies);group.visible=shots.some(s=>s.active);setWarning(warn);
   }
   reset();return api;
 }

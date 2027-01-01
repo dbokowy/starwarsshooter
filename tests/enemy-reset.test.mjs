@@ -630,3 +630,24 @@ test('first-level destroyer approach keeps a separated formation in front of the
     roots.forEach((root,i)=>assert.ok(root.position.distanceTo(positions[i])<.001,'arrived ships remain in the group shot'));
   } finally { await server.close(); }
 });
+
+test('expanded first-level formations spawn the intended fighters and stay separated', async () => {
+  const {debugWave}=await import('../src/level-flow.js');
+  const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'});
+  try {
+    const {EnemySquadron,EnemyType}=await server.ssrLoadModule('/src/enemy.ts');
+    const squad=new EnemySquadron({},new THREE.Scene(),'',{},false),model=new THREE.Group();
+    model.add(new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial()));
+    for(const type of [EnemyType.Fighter,EnemyType.Interceptor,EnemyType.AlphaWing])squad.prefabs[type]={scene:model,size:new THREE.Vector3(12,12,12)};
+    squad.ensurePrefabs=async()=>{};squad.createHitFlash=()=>new THREE.Sprite();
+    const player={root:new THREE.Object3D()},origin=new THREE.Vector3(20000,-120,7000);
+    for(const [wave,counts] of [[4,[3,2,0]],[5,[3,3,0]],[6,[3,3,1]]]) {
+      const e=debugWave(1,wave);await squad.reset(e.fighters,player,origin,e.interceptors,e.includeAlpha);
+      for(const [i,type] of [EnemyType.Fighter,EnemyType.Interceptor,EnemyType.AlphaWing].entries())
+        assert.equal(squad.enemies.filter(ship=>ship.type===type).length,counts[i],`wave ${wave}: ${type}`);
+      const roots=squad.getEnemyRoots();
+      for(let i=0;i<roots.length;i++)for(let j=i+1;j<roots.length;j++)
+        assert.ok(roots[i].position.distanceTo(roots[j].position)>=35,`wave ${wave} ships do not overlap`);
+    }
+  } finally {await server.close()}
+});

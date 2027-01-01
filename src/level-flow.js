@@ -31,8 +31,12 @@ export function resultRetryLevel(level, isLoss) {
   return isLoss && level === 2 ? 2 : 1;
 }
 
-export function reinforcementDelay(level, waveDelayMs) {
-  return level === 2 ? Math.max(0, waveDelayMs - ALLY_REINFORCEMENT_LEAD_MS) : null;
+export function allyCountForEncounter(level, wave) {
+  return level === 2 ? (wave >= 3 ? 2 : 1) : level === 1 && wave >= 4 ? 1 : 0;
+}
+
+export function reinforcementDelay(level, waveDelayMs, wave = 0) {
+  return allyCountForEncounter(level, wave) ? Math.max(0, waveDelayMs - ALLY_REINFORCEMENT_LEAD_MS) : null;
 }
 
 export function presentationBlend(delta) {
@@ -82,7 +86,8 @@ export function debugWave(level, wave) {
     return result ? { ...result, includeShuttle: !!result.includeShuttle } : null;
   }
   if (level !== 1) return null;
-  const entries = [[1,0,false],[2,0,false],[3,0,false],[2,1,false],[2,2,false],[0,2,true]];
+  // An Advanced replaces one fighter when the spawn list is constructed.
+  const entries = [[1,0,false],[2,0,false],[3,0,false],[3,2,false],[3,3,false],[4,3,true]];
   const entry = entries[wave - 1];
   return entry ? { fighters: entry[0], interceptors: entry[1], includeAlpha: entry[2], includeShuttle: false } : null;
 }
