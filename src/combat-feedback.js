@@ -36,18 +36,44 @@ export function createShieldRecharge({ root }) {
     depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, side: THREE.FrontSide, fog: false, toneMapped: false });
   const mesh = new THREE.Mesh(shieldGeometry, material);
   mesh.name = 'shield-recharge-pulse'; mesh.scale.set(9.5, 4.2, 10.2); mesh.visible = false; mesh.renderOrder = 45; root.add(mesh);
+  let targetModel = null;
+  const modelCenter = new THREE.Vector3(), modelHalfSize = new THREE.Vector3();
+  function syncModel() {
+    if (!targetModel) return;
+    mesh.position.copy(modelCenter).multiply(targetModel.scale).applyQuaternion(targetModel.quaternion).add(targetModel.position);
+    mesh.quaternion.copy(targetModel.quaternion);
+    mesh.scale.copy(modelHalfSize).multiply(targetModel.scale);
+  }
+  function attachModel(model) {
+    model.updateWorldMatrix(true, true);
+    const inverse = new THREE.Matrix4().copy(model.matrixWorld).invert();
+    const transform = new THREE.Matrix4(), bounds = new THREE.Box3(), part = new THREE.Box3();
+    model.traverse(object => {
+      if (!object.isMesh || object === mesh || !object.geometry?.attributes.position) return;
+      if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+      if (!object.geometry.boundingBox || object.geometry.boundingBox.isEmpty()) return;
+      transform.multiplyMatrices(inverse, object.matrixWorld);
+      bounds.union(part.copy(object.geometry.boundingBox).applyMatrix4(transform));
+    });
+    if (bounds.isEmpty()) return;
+    bounds.getCenter(modelCenter);
+    bounds.getSize(modelHalfSize).multiplyScalar(.6);
+    targetModel = model;
+    syncModel();
+  }
   const duration = 1.1; let elapsed = duration;
-  function trigger() { elapsed = 0; material.uniforms.uProgress.value = 0; material.uniforms.uFade.value = 0; mesh.visible = true; }
+  function trigger() { syncModel(); elapsed = 0; material.uniforms.uProgress.value = 0; material.uniforms.uFade.value = 0; mesh.visible = true; }
   function reset() { elapsed = duration; material.uniforms.uFade.value = 0; mesh.visible = false; }
   function update(delta) {
     if (!mesh.visible) return;
+    syncModel();
     elapsed += Math.max(0, Number.isFinite(delta) ? delta : 0);
     const progress = Math.min(1, elapsed / duration);
     material.uniforms.uProgress.value = progress;
     material.uniforms.uFade.value = Math.min(1, progress / .12) * (1 - THREE.MathUtils.smoothstep(progress, .63, 1));
     if (progress >= 1) reset();
   }
-  return { mesh, trigger, update, reset };
+  return { mesh, attachModel, trigger, update, reset };
 }
 
 const impactVertex = `

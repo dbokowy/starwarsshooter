@@ -28,6 +28,23 @@ test('recharge timing is independent of frame rate', () => {
   }
 });
 
+test('shield recharge is centered on the model and follows its local rotation', () => {
+  const root = new THREE.Object3D(), model = new THREE.Group();
+  model.position.set(1, -2, 3); model.rotation.set(.17, .26, -.18); model.scale.setScalar(.9);
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(12, 4, 10), new THREE.MeshBasicMaterial());
+  hull.position.set(2, 3, -1); model.add(hull); root.add(model);
+  const effect = createShieldRecharge({root});
+  effect.attachModel(model);
+  assert.equal(effect.mesh.parent, root, 'effect does not alter the ship model');
+  assert.ok(effect.mesh.scale.x >= 6*.9 && effect.mesh.scale.y >= 2*.9 && effect.mesh.scale.z >= 5*.9);
+  root.rotation.set(.4, -.7, .3); model.rotation.z += .2; effect.trigger(); effect.update(0); root.updateMatrixWorld(true);
+  const hullCenter = hull.getWorldPosition(new THREE.Vector3()), pulseCenter = effect.mesh.getWorldPosition(new THREE.Vector3());
+  assert.ok(pulseCenter.distanceTo(hullCenter) < 1e-6, 'centers remain aligned during maneuvers');
+  const pulseRotation = effect.mesh.getWorldQuaternion(new THREE.Quaternion());
+  const hullRotation = hull.getWorldQuaternion(new THREE.Quaternion());
+  assert.ok(pulseRotation.angleTo(hullRotation) < 1e-6, 'pulse rotates with the model');
+});
+
 test('enemy impact uses the actual hit location and differentiates hull and shield', () => {
   const root=new THREE.Object3D();root.position.set(17,8,-20);root.rotation.y=.7;root.updateMatrixWorld(true);
   const camera=new THREE.PerspectiveCamera();camera.position.set(0,5,50);camera.updateMatrixWorld(true);

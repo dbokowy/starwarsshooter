@@ -251,6 +251,7 @@ export class PlayerController {
     model.position.copy(positionOffset);
     this.baseModelPosition.copy(model.position);
     this.root.add(model);
+    this.shieldRecharge.attachModel(model);
     this.damageVisuals.attachModel(model);
     this.damageVisuals.setHealth(this.health / this.config.maxHealth);
     this.engineFlames.attach(); // keep previous relative offsets (parented to root)
@@ -316,11 +317,12 @@ export class PlayerController {
   }
 
   updateModelSway(time: number, delta = 1 / 60): void {
+    if (this.model && this.model.userData.baseRotation) {
+      this.model.rotation.copy(this.model.userData.baseRotation);
+      this.model.rotation.z += Math.sin(time * .65) * .006 * this.idleSway;
+      this.updateHitFlash();
+    }
     this.shieldRecharge.update(delta);
-    if (!this.model || !this.model.userData.baseRotation) return;
-    this.model.rotation.copy(this.model.userData.baseRotation);
-    this.model.rotation.z += Math.sin(time * .65) * .006 * this.idleSway;
-    this.updateHitFlash();
   }
 
   shoot(now: number): void {
