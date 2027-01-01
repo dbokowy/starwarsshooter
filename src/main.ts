@@ -170,8 +170,14 @@ const cruiserAttack = createCruiserAttack({
   onVolley: (event: { shots: Array<{ start: THREE.Vector3 }> }) => { if (event.shots[0]) playHeavyVolley(event.shots[0].start); }
 });
 const wreckShield = { kind: 'wreck' };
+const stationDefenseSource = { kind: 'station', position: new THREE.Vector3(), radius: DEATH_STAR_RADIUS };
 const capitalDefense = createCapitalDefense({
   scene,
+  getStation: () => {
+    if (!deathStar?.visible) return null;
+    deathStar.getWorldPosition(stationDefenseSource.position);
+    return stationDefenseSource;
+  },
   getImperials: () => levelTwoDestroyer?.visible ? (levelTwoImperialShips ?? []) : [],
   getRebels: () => {
     const available = backgroundBattle?.group.visible ? [...backgroundBattle.capitalShips] : [];
@@ -199,7 +205,11 @@ const capitalDefense = createCapitalDefense({
   onObstacleHit: (obstacle: any) => {
     if (obstacle !== wreckShield && debrisController.destroy(obstacle)) explosions.trigger(obstacle.position, obstacle.size * .7);
   },
-  onWarning: (visible: boolean) => { if (cruiserWarning) cruiserWarning.hidden = !visible; },
+  onWarning: (visible: boolean, source: string) => {
+    if (!cruiserWarning) return;
+    cruiserWarning.textContent = source === 'station' ? 'UWAGA: OSTRZAŁ GWIAZDY ŚMIERCI' : 'UWAGA: OSTRZAŁ KRĄŻOWNIKA';
+    cruiserWarning.hidden = !visible;
+  },
   onVolley: (event: { position: THREE.Vector3 }) => playHeavyVolley(event.position)
 });
 const prevPlayerPos = new THREE.Vector3();
@@ -852,7 +862,7 @@ function update() {
   });
   capitalDefense.update(delta, {
     enabled: level === 2 && gameStarted && !player.isDestroyed() && !freeFlight && !respawnGrace && (!resultModal || resultModal.classList.contains('hidden')),
-    paused: arrivalControlLocked, imperialEnabled: enemyFireEnabled
+    paused: arrivalControlLocked, imperialEnabled: enemyFireEnabled, stationWave: level === 2 ? activeWave : 0
   });
   if (level === 1) {
     if (!arrivalControlLocked) {
