@@ -4,6 +4,20 @@ import * as THREE from 'three';
 import { WAVE_ARRIVAL_FOV, waveArrivalView } from '../src/wave-arrival-camera.js';
 import * as cameraFlow from '../src/wave-arrival-camera.js';
 
+test('arrival and settled formation use one continuous shot on both maps', () => {
+  const player=new THREE.Vector3(), roots=[-68,0,68].map(x=>{const r=new THREE.Object3D();r.position.set(x,0,-180);return r;});
+  const anchor=new THREE.Vector3(0,65,240);
+  for(const level of [1,2]) for(const aspect of [16/9,9/16]) {
+    const arriving=cameraFlow.wavePresentationView({roots,playerPosition:player,progress:1,cameraAnchor:anchor,aspect,active:true,holdUntil:0,level});
+    const holding=cameraFlow.wavePresentationView({roots,playerPosition:player,progress:1,cameraAnchor:anchor,aspect,active:true,holdUntil:10000,level});
+    assert.ok(arriving.cameraPos.distanceTo(anchor)<1e-8);
+    assert.ok(holding.cameraPos.distanceTo(arriving.cameraPos)<1e-8,'camera does not move to a second formation shot');
+    assert.equal(holding.fov,arriving.fov,'the field of view does not jump at the hold');
+    assert.ok(holding.lookTarget.distanceTo(arriving.lookTarget)<1e-8);
+    assert.equal(cameraFlow.wavePresentationView({roots,playerPosition:player,cameraAnchor:anchor,active:false}),null);
+  }
+});
+
 test('arrival camera stays near the player while the formation approaches from the backdrop', () => {
   const player=new THREE.Vector3(0,0,0), roots=[-66,-22,22,66].map(x=>{const r=new THREE.Object3D();r.position.set(x,0,-4000);return r;});
   const first=waveArrivalView(roots,player), anchor=first.cameraPos.clone();
@@ -44,27 +58,7 @@ test('arrival zoom makes the approaching squadron larger while keeping ship exte
   }
 });
 
-test('formation framing accounts for ship size, depth and portrait screens', () => {
-  const roots=[[-90,0,-160],[90,30,-100],[0,-55,-110]].map(([x,y,z],i)=>{
-    const root=new THREE.Object3D();root.position.set(x,y,z);root.userData.presentationRadius=i===1?32:18;return root;
-  });
-  for(const aspect of [16/9,1,9/16]) {
-    const view=cameraFlow.waveFormationView(roots,new THREE.Vector3(0,65,240),aspect);
-    const camera=new THREE.PerspectiveCamera(WAVE_ARRIVAL_FOV,aspect,3,50000);
-    camera.position.copy(view.cameraPos);camera.up.copy(view.cameraUp);camera.lookAt(view.lookTarget);camera.updateMatrixWorld();
-    const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion),up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);
-    for(const root of roots) for(const offset of [right,up]) for(const sign of [-1,1]) {
-      const p=root.position.clone().addScaledVector(offset,root.userData.presentationRadius*sign).project(camera);
-      assert.ok(Math.abs(p.x)<.95&&Math.abs(p.y)<.95,`whole ship is visible at aspect ${aspect}`);
-    }
-  }
-});
 
-test('a single arriving ship receives a close group presentation', () => {
-  const ship=new THREE.Object3D();ship.position.set(0,0,-120);ship.userData.presentationRadius=15;
-  const view=cameraFlow.waveFormationView([ship],new THREE.Vector3(0,65,240),16/9);
-  assert.ok(view.cameraPos.distanceTo(view.lookTarget)<95,'a lone fighter is not left tiny in a group-sized shot');
-});
 
 test('control returns only after camera position, aim, and field of view have settled', () => {
   const camera = new THREE.PerspectiveCamera(70), desired = new THREE.Vector3(2, 3, 10), look = new THREE.Vector3(0, 0, -20);
@@ -100,26 +94,4 @@ test('level one holds the complete formation after arrival before returning the 
   const second = cameraFlow.waveArrivalPhase({...state, level:2, now:2900, allArrived:true});
   assert.equal(second.active,true,'level two also presents the arrived formation');
   assert.equal(second.holdUntil,4900);
-});
-
-test('the group presentation moves the camera closer while retaining the whole formation in frame', () => {
-  assert.equal(typeof cameraFlow.waveFormationView, 'function');
-  const roots=[[-88,0],[-44,36],[0,0],[44,36],[88,0]].map(([x,y])=>{const r=new THREE.Object3D();r.position.set(x,y,-120);return r;});
-  const anchor=new THREE.Vector3(0,65,240), original=waveArrivalView(roots,new THREE.Vector3(),1,anchor);
-  const view=cameraFlow.waveFormationView(roots,anchor);
-  assert.ok(view.cameraPos.distanceTo(view.lookTarget)<original.cameraPos.distanceTo(original.lookTarget)*.9, 'the camera moves closer for the formation shot');
-  const camera=new THREE.PerspectiveCamera(WAVE_ARRIVAL_FOV,16/9,3,50000);
-  camera.position.copy(view.cameraPos);camera.up.copy(view.cameraUp);camera.lookAt(view.lookTarget);camera.updateMatrixWorld();
-  for(const root of roots){const p=root.position.clone().project(camera);assert.ok(Math.abs(p.x)<.9&&Math.abs(p.y)<.9,'each ship remains comfortably in the shot');}
-  assert.equal(cameraFlow.waveFormationView([],anchor),null);
-});
-
-
-test('formation camera leaves room around ships while bringing their formation closer', () => {
-  const roots=[[-68,0],[-34,28],[0,0],[34,28],[68,0]].map(([x,y])=>{const r=new THREE.Object3D();r.position.set(x,y,-120);return r;});
-  const view=cameraFlow.waveFormationView(roots,new THREE.Vector3(0,65,240));
-  assert.ok(view.cameraPos.distanceTo(view.lookTarget)<260,'ships fill more of the frame');
-  const camera=new THREE.PerspectiveCamera(WAVE_ARRIVAL_FOV,16/9,3,50000);
-  camera.position.copy(view.cameraPos);camera.up.copy(view.cameraUp);camera.lookAt(view.lookTarget);camera.updateMatrixWorld();
-  for(const root of roots){const p=root.position.clone().project(camera);assert.ok(Math.abs(p.x)<.9 && Math.abs(p.y)<.9,'ships remain in frame');}
 });

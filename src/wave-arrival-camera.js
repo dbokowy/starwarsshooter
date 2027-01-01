@@ -56,19 +56,7 @@ export function waveArrivalView(roots, playerPosition, _progress = 0, fixedCamer
   return { lookTarget, cameraPos, cameraUp: new THREE.Vector3(0, 1, 0), fov };
 }
 
-/** Move in for the settled formation while leaving space around every ship. */
-export function waveFormationView(roots, cameraAnchor, aspect = 16 / 9) {
-  if (!roots.length) return null;
-  const lookTarget = roots.reduce((center, root) => center.add(root.position), new THREE.Vector3()).multiplyScalar(1 / roots.length);
-  const { towardCamera, right, up } = frameBasis(lookTarget, cameraAnchor);
-  const tangent = Math.tan(THREE.MathUtils.degToRad(WAVE_ARRIVAL_FOV / 2));
-  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
-  let distance = 70;
-  for (const root of roots) {
-    const relative = root.position.clone().sub(lookTarget), radius = shipRadius(root);
-    const depth = relative.dot(towardCamera) + radius;
-    distance = Math.max(distance, depth + (Math.abs(relative.dot(right)) + radius) / (tangent * safeAspect * FRAME_MARGIN),
-      depth + (Math.abs(relative.dot(up)) + radius) / (tangent * FRAME_MARGIN));
-  }
-  return { lookTarget, cameraPos: lookTarget.clone().addScaledVector(towardCamera, distance), cameraUp: new THREE.Vector3(0, 1, 0) };
+/** Keep the same fixed camera throughout the fly-in and formation hold. */
+export function wavePresentationView({ roots, playerPosition, progress, cameraAnchor, aspect, active }) {
+  return active ? waveArrivalView(roots, playerPosition, progress, cameraAnchor, aspect) : null;
 }

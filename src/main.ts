@@ -26,7 +26,7 @@ import { updateTorpedoAmmoHud } from './torpedo-hud.js';
 import { createTorpedoPreloader } from './torpedo-preload.js';
 import { loadP07 } from './p07-asset.mjs';
 import { segmentHitsSphere } from './swept-sphere.js';
-import { waveArrivalView, waveArrivalPhase, waveFormationView, WAVE_ARRIVAL_FOV, flightCameraSettled } from './wave-arrival-camera.js';
+import { waveArrivalView, waveArrivalPhase, wavePresentationView, WAVE_ARRIVAL_FOV, flightCameraSettled } from './wave-arrival-camera.js';
 import { createDeathStarLight, moveDeathStarLight, createLevelTwoFillLight, LEVEL_TWO_SUN_POSITION, LEVEL_TWO_LIGHT_POSITION, LEVEL_TWO_LIGHT_COLOR, LEVEL_TWO_LIGHT_INTENSITY, prepareLevelTwoSun, updateLevelTwoSunPosition, updateSunHalo } from './death-star.js';
 import { bindOriginalMaterials, createBattleTracers, setDeathStarCloseup, placeDeathStarBackdrop, DEATH_STAR_REFERENCE_POSITION } from './death-star-original.js';
 import { createDeathStarCharge } from './death-star-charge.js';
@@ -777,10 +777,10 @@ function update() {
         holdUntil: waveArrivalHoldUntil, allArrived: enemies.hasWaveArrived(), hasShips: roots.length > 0 });
       waveArrivalHoldUntil = phase.holdUntil;
       arrivalFocusUntil = phase.focusUntil;
-      const view = !phase.active ? null : phase.holdUntil > 0
-        ? waveFormationView(roots, waveArrivalCamera, camera.aspect) : waveArrivalView(roots, player.root.position, progress, waveArrivalCamera, camera.aspect);
+      const view = wavePresentationView({ roots, playerPosition: player.root.position, progress,
+        cameraAnchor: waveArrivalCamera, aspect: camera.aspect, active: phase.active });
       if (view) {
-        waveArrivalFov = phase.holdUntil > 0 ? WAVE_ARRIVAL_FOV : (view.fov ?? WAVE_ARRIVAL_FOV);
+        waveArrivalFov = view.fov;
         arrivalFocusTarget = view.lookTarget; arrivalFocusCamera = view.cameraPos; arrivalFocusUp = view.cameraUp;
       } else followingWaveArrival = false;
     }
@@ -933,7 +933,7 @@ function updateCamera(delta: number) {
   }
   const focusing = !!arrivalFocusTarget && now < arrivalFocusUntil;
   if (!focusing && !arrivalControlLocked) carryFlightCamera(camera.position, smoothedLook, player.root.position, prevPlayerPos);
-  const followBlend = followingWaveArrival && focusing && !(waveArrivalHoldUntil > 0)
+  const followBlend = followingWaveArrival && focusing
     ? 1 : (focusing || arrivalControlLocked ? presentationBlend(delta) : flightCameraBlend(.12, delta));
   camera.position.lerp(cameraTargetPosition, followBlend);
   // A close-up can move the camera a long way in one frame.  Interpolating a
