@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { createServer } from 'vite';
 
-test('boost leaves the original thin, short curved wakes while staying attached', async () => {
+test('boost leaves feathered curved ribbons while staying attached and bounded', async () => {
   const { createPlayerBoostTrails } = await import('../src/player-boost-trails.js');
   const scene = new THREE.Scene(), root = new THREE.Object3D(); scene.add(root);
   const tip = new THREE.Vector3(3, 1, -3), trails = createPlayerBoostTrails({ scene, root, wingtips: [tip] });
@@ -12,15 +12,15 @@ test('boost leaves the original thin, short curved wakes while staying attached'
     trails.update(1/60,true);
   }
   const g=trails.group.geometry, p=g.getAttribute('position');
-  assert.ok(trails.group.isLineSegments, 'the original wake uses thin lines instead of thick ribbons');
-  assert.equal(trails.group.material.linewidth, 1);
-  assert.ok(g.drawRange.count >= 4, 'turns have enough segments to bend');
+  assert.ok(trails.group.isMesh, 'the wake is a feathered ribbon');
+  assert.ok(g.drawRange.count >= 24, 'turns have enough segments to bend');
   const points=[]; for (let i=0;i<g.drawRange.count;i++) points.push(new THREE.Vector3().fromBufferAttribute(p,i));
   root.updateWorldMatrix(true,false);
   const head=tip.clone().applyMatrix4(root.matrixWorld);
   assert.ok(points.some(point=>point.distanceTo(head)<.001),'the head still reaches the cannon');
   assert.ok(Math.max(...points.map(point=>point.distanceTo(head)))<=16.1,'the wake is bounded even at high speed');
   assert.ok(new Set(points.map(point=>point.x.toFixed(2))).size>=3,'its shape records the turn in world space');
+  assert.ok(points[0].distanceTo(points[1]) > 0 && points[0].distanceTo(points[1]) <= .15, 'the ribbon is narrow but has visible width');
 });
 
 test('wake heads remain attached to transformed cannon anchors between history samples', async () => {
@@ -55,8 +55,9 @@ test('turbo wakes stay short and thin even at full turbo speed and retain their 
   root.updateWorldMatrix(true,false);const head=tip.clone().applyMatrix4(root.matrixWorld);
   const g=trail.group.geometry,p=g.getAttribute('position'),points=[];
   for(let i=0;i<g.drawRange.count;i++)points.push(new THREE.Vector3().fromBufferAttribute(p,i));
-  assert.ok(points.length>=4,'at least two segments retain a curved wake');
-  assert.ok(trail.group.isLineSegments,'turbo uses fine lines');
+  assert.ok(points.length>=24,'at least two segments retain a curved wake');
+  assert.ok(trail.group.isMesh,'turbo uses feathered ribbons');
+  assert.ok(points[0].distanceTo(points[1])<=.15,'turbo ribbon remains narrow');
   assert.ok(Math.max(...points.map(point=>point.distanceTo(head)))<=16.1,'turbo flight history is bounded in world space');
   assert.ok(new Set(points.map(point=>point.z.toFixed(2))).size>=3,'wake retains multiple history positions');
 });
