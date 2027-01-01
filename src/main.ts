@@ -42,6 +42,7 @@ import { createWreckEnemyCollisions } from './wreck-encounter.js';
 import { createNebulaBackdrop } from './nebula-backdrop.js';
 import { createAlliedSquadron } from './allied-squadron.js';
 import { getAllyEdgeIndicator, isAllyBehindPlayer } from './ally-indicators.js';
+import { createRadar } from './radar.js';
 import { createDebugActions } from './debug-actions.js';
 import { loadSettings, saveSettings, normalizeSettings, difficultySpread, cruiserAimMultiplier } from './game-settings.js';
 import { createSettingsPanel } from './settings-panel.js';
@@ -260,6 +261,8 @@ const setEnemyAudioIfReady = (): void => {
 const enemyIconsContainer = document.getElementById('enemy-icons') as HTMLElement | null;
 const enemyIconsEl = document.getElementById('enemy-icons-list') as HTMLElement | null;
 const allyIconsContainer = document.getElementById('ally-icons') as HTMLElement | null;
+const radarElement = document.getElementById('radar') as HTMLElement | null;
+const radar = createRadar(radarElement);
 const allySlots = Array.from(document.querySelectorAll<HTMLElement>('.ally-slot'));
 const allyDirections = Array.from(document.querySelectorAll<HTMLElement>('.ally-direction'));
 const allyIndicatorWorld = new THREE.Vector3();
@@ -286,7 +289,7 @@ function updateAllyDirectionIndicators(): void {
   camera.updateMatrixWorld();
   const rect = renderer.domElement.getBoundingClientRect();
   const hudRect = document.getElementById('hud')?.getBoundingClientRect();
-  const panels = [enemyIconsContainer, allyIconsContainer];
+  const panels = [enemyIconsContainer, allyIconsContainer, radarElement];
   const markerMargin = Math.min(52, rect.width / 4, rect.height / 4);
   let previousX = Infinity, previousY = Infinity;
   for (const target of targets) {
@@ -896,6 +899,9 @@ function update() {
   if (planet) planet.rotation.y += delta * 0.005; // slower spin for backdrop planet
   updateCrosshair(delta);
   updateAllyDirectionIndicators();
+  radar.update({ visible: gameStarted && !player.isDestroyed(), player: player.root,
+    allies: alliedSquadron?.getIndicatorTargets().filter(target => target.active).map(target => target.root) ?? [],
+    enemies: enemies.getEnemyRoots().filter(root => root.visible), now });
   explosions.update(delta);
   explosionDebris.update(delta);
 

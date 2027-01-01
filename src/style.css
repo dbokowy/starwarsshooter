@@ -121,7 +121,7 @@ canvas {
 
 .ally-icons {
   position: fixed;
-  right: 16px;
+  right: 184px;
   top: 72px;
   display: flex;
   flex-direction: column;
@@ -135,6 +135,23 @@ canvas {
   z-index: 12;
   pointer-events: none;
 }
+.radar {
+  position: fixed; top: 72px; right: 16px; width: 152px; aspect-ratio: 1;
+  z-index: 12; pointer-events: none; border-radius: 50%;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, .48), 0 0 18px rgba(30, 176, 229, .12);
+}
+.radar[hidden] { display: none; }
+.radar svg { display: block; width: 100%; height: 100%; }
+.radar-disc { fill: rgba(3, 13, 24, .8); stroke: rgba(106, 209, 250, .72); stroke-width: 1.5; }
+.radar-ring { fill: none; stroke: rgba(93, 196, 237, .4); stroke-width: .8; }
+.radar-grid { fill: none; stroke: rgba(93, 196, 237, .19); stroke-width: .7; }
+.radar-heading { fill: none; stroke: #91e2ff; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.radar-contact { filter: drop-shadow(0 0 3px currentColor); }
+.radar-contact-enemy { fill: #ff7770; color: #ff554d; }
+.radar-contact-ally { fill: #75d9ff; color: #4bc7ff; }
+.radar-contact-edge { opacity: .8; }
+.radar-player-glow { fill: rgba(189, 243, 255, .15); }
+.radar-player { fill: #e6fbff; filter: drop-shadow(0 0 4px #72deff); }
 .ally-icons[hidden], .ally-slot[hidden] { display: none; }
 .ally-icons .team-label, .ally-icons .status-key { color: #b7e9ff; }
 .ally-icons-list { display: flex; flex-direction: column; gap: 10px; }
@@ -1245,7 +1262,8 @@ body.is-touch .enemy-icons {
 }
 body.is-touch .enemy-icons-list { flex-direction: row; flex-wrap: wrap; gap: 4px; }
 body.is-touch .enemy-icon { width: 32px; height: 23px; filter: none; }
-body.is-touch .ally-icons { top: calc(max(8px, env(safe-area-inset-top)) + 48px); right: max(8px, env(safe-area-inset-right)); backdrop-filter: none; }
+body.is-touch .radar { top: calc(max(8px, env(safe-area-inset-top)) + 48px); right: max(8px, env(safe-area-inset-right)); width: 92px; }
+body.is-touch .ally-icons { top: calc(max(8px, env(safe-area-inset-top)) + 48px); right: calc(max(8px, env(safe-area-inset-right)) + 102px); backdrop-filter: none; }
 body.is-touch .ally-icons-list { flex-direction: row; gap: 6px; }
 body.is-touch .ally-slot .ally-icon { width: 32px; height: 32px; }
 body.is-touch .ally-health { width: 30px; }

@@ -1,0 +1,58 @@
+import * as THREE from 'three';
+
+// Normalized coordinates, with the player's heading at the top of the display.
+export function projectRadarContact(origin, forward, target, range) {
+  const headingLength = Math.hypot(forward.x, forward.z);
+  if (![origin.x, origin.z, target.x, target.z, headingLength, range].every(Number.isFinite) || headingLength < 1e-6 || range <= 0) return null;
+  const fx = forward.x / headingLength, fz = forward.z / headingLength;
+  const dx = target.x - origin.x, dz = target.z - origin.z;
+  let x = (dx * -fz + dz * fx) / range;
+  let y = -(dx * fx + dz * fz) / range;
+  const distance = Math.hypot(x, y), edge = distance > 1;
+  if (edge) { x /= distance; y /= distance; }
+  return { x: x || 0, y: y || 0, edge };
+}
+
+export function createRadar(element) {
+  const group = element?.querySelector('[data-radar-contacts]');
+  const pools = { ally: [], enemy: [] };
+  const forward = new THREE.Vector3(0, 0, -1), lastHeading = { x: 0, z: -1 };
+  const range = 1000, radius = 65;
+  let lastUpdate = -Infinity;
+
+  function renderContacts(type, roots, origin) {
+    const pool = pools[type];
+    let used = 0;
+    for (const root of roots) {
+      const point = projectRadarContact(origin, lastHeading, root.position, range);
+      if (!point) continue;
+      let marker = pool[used];
+      if (!marker) {
+        marker = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        marker.setAttribute('class', `radar-contact radar-contact-${type}`);
+        marker.setAttribute('r', type === 'ally' ? '3.2' : '2.7');
+        group.appendChild(marker);
+        pool.push(marker);
+      }
+      marker.setAttribute('cx', (80 + point.x * radius).toFixed(1));
+      marker.setAttribute('cy', (80 + point.y * radius).toFixed(1));
+      marker.classList.toggle('radar-contact-edge', point.edge);
+      marker.style.display = '';
+      used++;
+    }
+    for (let i = used; i < pool.length; i++) pool[i].style.display = 'none';
+  }
+
+  return {
+    update({ visible, player, allies, enemies, now }) {
+      if (!element || !group) return;
+      element.hidden = !visible;
+      if (!visible || now - lastUpdate < 50) return;
+      lastUpdate = now;
+      forward.set(0, 0, -1).applyQuaternion(player.quaternion);
+      if (Math.hypot(forward.x, forward.z) > 1e-6) { lastHeading.x = forward.x; lastHeading.z = forward.z; }
+      renderContacts('enemy', enemies, player.position);
+      renderContacts('ally', allies, player.position);
+    }
+  };
+}

@@ -22,6 +22,19 @@
   <div id="enemy-icons" class="enemy-icons" role="group" aria-label="Przeciwnicy">
     <div id="enemy-icons-list" class="enemy-icons-list"></div>
   </div>
+  <div id="radar" class="radar" role="img" aria-label="Radar: gracz pośrodku, niebieskie punkty to sojusznicy, czerwone to przeciwnicy. Odległe kontakty znajdują się na krawędzi." hidden>
+    <svg viewBox="0 0 160 160" aria-hidden="true">
+      <circle class="radar-disc" cx="80" cy="80" r="77"/>
+      <circle class="radar-ring" cx="80" cy="80" r="69"/>
+      <circle class="radar-grid" cx="80" cy="80" r="45"/>
+      <circle class="radar-grid" cx="80" cy="80" r="22.5"/>
+      <path class="radar-grid" d="M80 11v138M11 80h138"/>
+      <path class="radar-heading" d="M76 11l4-5 4 5"/>
+      <g data-radar-contacts></g>
+      <circle class="radar-player-glow" cx="80" cy="80" r="7"/>
+      <circle class="radar-player" cx="80" cy="80" r="3"/>
+    </svg>
+  </div>
   <div id="ally-icons" class="ally-icons" role="group" aria-label="Skrzydłowi" hidden>
     <div class="ally-icons-list">
       <div class="ally-slot" role="img" hidden><span class="ally-number" aria-hidden="true">1</span><span class="ally-icon" aria-hidden="true"></span><span class="ally-health" aria-hidden="true"><span class="ally-health-fill"></span></span></div>
