@@ -1101,7 +1101,6 @@ body.turbo-active:not(.roll-blur) canvas { filter: brightness(var(--scene-bright
 .turbo-hud b { font-weight: 700; }
 .turbo-hud.ready, .turbo-hud.active { color: #ffda84; }
 .turbo-hud .turbo-symbol { color: #ffc965; font-size: 19px; line-height: .8; }
-.turbo-hud kbd { color: #ffe8ad; border: 1px solid #806c42; border-radius: 3px; padding: 2px 5px; font: 700 10px sans-serif; }
 .turbo-meter { flex: 1; height: 3px; background: #28323c; border-radius: 3px; overflow: hidden; }
 .turbo-meter > span { display: block; width: 0; height: 100%; background: #ffca64; box-shadow: 0 0 8px #ffbe52; }
 .mobile-turbo { min-height: 36px; border: 1px solid #ffc965; border-radius: 12px; color: #ffe4a0; background: rgba(26, 22, 12, .88); font: 700 11px sans-serif; letter-spacing: .1em; touch-action: manipulation; }
@@ -1121,7 +1120,6 @@ body.turbo-active #turbo-effect {
 #pickup-notice[hidden] { display: none; }
 body.is-touch .turbo-hud { max-width: 235px; margin: 3px 4px; font-size: 9px; }
 body.is-touch .turbo-hud .turbo-symbol { font-size: 14px; }
-body.is-touch .turbo-hud kbd { display: none; }
 body.is-touch .enemy-icons { top: 76px; }
 @media (prefers-reduced-motion: reduce) {
   body.turbo-active:not(.roll-blur) canvas { filter: brightness(var(--scene-brightness, 1)); }
@@ -1192,8 +1190,6 @@ body.is-touch .enemy-icons { top: 76px; }
 .turbo-hud .turbo-symbol svg { width: 15px; height: 15px; fill: currentColor; }
 .turbo-hud.ready .turbo-symbol, .turbo-hud.active .turbo-symbol { color: #ffe2a1; border-color: #efbd63; box-shadow: 0 0 10px #ffbd5866; }
 .turbo-hud.active .turbo-symbol { background: #765022; box-shadow: 0 0 15px #ffd476aa; }
-.turbo-hud kbd { color: #b6c1c6; border-color: #56636c; }
-.turbo-hud.ready kbd, .turbo-hud.active kbd { color: #ffe8ad; border-color: #806c42; }
 .turbo-meter { max-width: 70px; }
 
 /* Compact touch layout keeps controls, status and safe areas separate. */

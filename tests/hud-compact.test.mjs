@@ -17,6 +17,8 @@ test('turbo status is compact and remains available to assistive technology', { 
   assert.match(turbo, /class="turbo-symbol"/);
   assert.match(turbo, /class="sr-only"[^>]*>Turbo/);
   assert.match(turbo, /id="turbo-state"/);
-  assert.match(turbo, /id="turbo-key"/);
+  assert.doesNotMatch(turbo, /<kbd\b|id="turbo-key"/);
+  assert.match(turbo, /id="turbo-meter-fill"/);
+  assert.match(html, /id="help-turbo"/,'the control remains in the help screen');
   assert.doesNotMatch(turbo, /<span>TURBO/);
 });
