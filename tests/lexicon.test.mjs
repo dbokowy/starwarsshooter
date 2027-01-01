@@ -22,6 +22,14 @@ test('lexicon describes the level-one escort and expanded final waves', () => {
   assert.match(LEXICON_ENTRIES.find(entry=>entry.id==='waves').paragraphs.join(' '),/5, 6 i 7 przeciwników/);
 });
 
+test('leksykon wyjaśnia Builder fal, jego ograniczenia oraz lokalny zapis', () => {
+  const entry = LEXICON_ENTRIES.find(item => item.id === 'campaign-editor');
+  assert.ok(entry);
+  const text = `${entry.title} ${entry.summary} ${entry.paragraphs.join(' ')}`;
+  for (const pattern of [/Builder fal/i, /\bK\b/, /12 fal/, /9 przeciwników/, /skrzydłow/i, /torped/i, /ostrzał/i, /JSON/, /przeglądarce/, /bez zapisu/i]) assert.match(text, pattern);
+  assert.match(LEXICON_ENTRIES.find(item => item.id === 'waves').paragraphs.join(' '), /domyśln/i);
+});
+
 test('encyklopedia obejmuje statki i kluczowe mechaniki obecne w grze', () => {
   const ids = new Set(LEXICON_ENTRIES.map(entry => entry.id));
   for (const id of ['xwing','wingmen','tie-fighter','tie-ln','tie-in','tie-advanced','lambda','imperial-destroyers','venator','frigate','flight','waves','weapons','torpedoes','pickups','terrain','death-star','wreck','capital-battle']) assert.ok(ids.has(id), `Brakuje hasła ${id}`);
