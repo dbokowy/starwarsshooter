@@ -899,9 +899,20 @@ function update() {
   if (planet) planet.rotation.y += delta * 0.005; // slower spin for backdrop planet
   updateCrosshair(delta);
   updateAllyDirectionIndicators();
+  const landmarks: Array<{ position: THREE.Vector3; type: string }> = [];
+  if (level === 1) {
+    if (planet?.visible) landmarks.push({ position: planet.position, type: 'planet' });
+    if (destroyer?.visible) landmarks.push({ position: destroyer.position, type: 'imperial' });
+  } else {
+    if (deathStar?.visible) landmarks.push({ position: deathStar.position, type: 'station' });
+    if (destroyedCapital.wreck) landmarks.push({ position: destroyedCapital.wreck.group.position, type: 'wreck' });
+    if (levelTwoDestroyer?.visible) for (const ship of levelTwoImperialShips ?? []) landmarks.push({ position: ship.position, type: 'imperial' });
+    if (backgroundBattle?.group.visible) for (const ship of backgroundBattle.capitalShips) landmarks.push({ position: ship.position, type: 'rebel' });
+    for (const [key, ship] of extraRebelShipStates) if (extraRebelShips.get(key)?.visible) landmarks.push({ position: ship.position, type: 'rebel' });
+  }
   radar.update({ visible: gameStarted && !player.isDestroyed(), player: player.root,
     allies: alliedSquadron?.getIndicatorTargets().filter(target => target.active).map(target => target.root) ?? [],
-    enemies: enemies.getEnemyRoots().filter(root => root.visible), now });
+    enemies: enemies.getEnemyRoots().filter(root => root.visible), landmarks, now });
   explosions.update(delta);
   explosionDebris.update(delta);
 

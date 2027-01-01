@@ -13,6 +13,17 @@ export function projectRadarContact(origin, forward, target, range) {
   return { x: x || 0, y: y || 0, edge };
 }
 
+// The inner disc shares the combat scale; the outer band compresses longer distances.
+export function projectRadarLandmark(origin, forward, target, range) {
+  const point = projectRadarContact(origin, forward, target, range);
+  if (!point) return null;
+  if (!point.edge) return { x: point.x * 49 / 65, y: point.y * 49 / 65 };
+  const distance = Math.hypot(target.x - origin.x, target.z - origin.z);
+  const fraction = Math.min(1, Math.log(distance / range) / Math.log(50000 / range));
+  const scale = (49 + 16 * fraction) / 65;
+  return { x: point.x * scale, y: point.y * scale };
+}
+
 // Prefer the main group over an isolated contact arriving from the far side of the map.
 export function radarTargetRange(origin, roots) {
   const distances = roots.map(root => Math.hypot(root.position.x - origin.x, root.position.z - origin.z))
@@ -29,29 +40,31 @@ export function smoothRadarRange(current, target, delta) {
 
 export function createRadar(element) {
   const group = element?.querySelector('[data-radar-contacts]');
-  const pools = { ally: [], enemy: [] };
+  const pools = { ally: [], enemy: [], imperial: [], rebel: [], station: [], wreck: [], planet: [] };
   const forward = new THREE.Vector3(0, 0, -1), lastHeading = { x: 0, z: -1 };
   const radius = 65;
   let range = 600;
   let lastUpdate = -Infinity;
 
-  function renderContacts(type, roots, origin) {
+  function renderContacts(type, roots, origin, landmark = false) {
     const pool = pools[type];
     let used = 0;
     for (const root of roots) {
-      const point = projectRadarContact(origin, lastHeading, root.position, range);
+      const point = landmark ? projectRadarLandmark(origin, lastHeading, root.position, range)
+        : projectRadarContact(origin, lastHeading, root.position, range);
       if (!point) continue;
       let marker = pool[used];
       if (!marker) {
         marker = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
         marker.setAttribute('class', `radar-contact radar-contact-${type}`);
-        marker.setAttribute('r', type === 'ally' ? '3.2' : '2.7');
+        marker.setAttribute('r', type === 'station' || type === 'planet' ? '5' : landmark ? '3.8' : type === 'ally' ? '3.2' : '2.7');
         group.appendChild(marker);
         pool.push(marker);
       }
-      marker.setAttribute('cx', (80 + point.x * radius).toFixed(1));
-      marker.setAttribute('cy', (80 + point.y * radius).toFixed(1));
-      marker.classList.toggle('radar-contact-edge', point.edge);
+      const markerRadius = landmark ? radius : 49;
+      marker.setAttribute('cx', (80 + point.x * markerRadius).toFixed(1));
+      marker.setAttribute('cy', (80 + point.y * markerRadius).toFixed(1));
+      marker.classList.toggle('radar-contact-edge', !!point.edge);
       marker.style.display = '';
       used++;
     }
@@ -59,7 +72,7 @@ export function createRadar(element) {
   }
 
   return {
-    update({ visible, player, allies, enemies, now }) {
+    update({ visible, player, allies, enemies, landmarks = [], now }) {
       if (!element || !group) return;
       element.hidden = !visible;
       if (!visible) { lastUpdate = -Infinity; return; }
@@ -69,6 +82,9 @@ export function createRadar(element) {
       lastUpdate = now;
       forward.set(0, 0, -1).applyQuaternion(player.quaternion);
       if (Math.hypot(forward.x, forward.z) > 1e-6) { lastHeading.x = forward.x; lastHeading.z = forward.z; }
+      for (const type of ['station', 'planet', 'wreck', 'imperial', 'rebel']) {
+        renderContacts(type, landmarks.filter(item => item.type === type), player.position, true);
+      }
       renderContacts('enemy', enemies, player.position);
       renderContacts('ally', allies, player.position);
     }

@@ -149,6 +149,11 @@ canvas {
 .radar-contact { filter: drop-shadow(0 0 3px currentColor); }
 .radar-contact-enemy { fill: #ff7770; color: #ff554d; }
 .radar-contact-ally { fill: #75d9ff; color: #4bc7ff; }
+.radar-contact-imperial { fill: #ffad8b; color: #ff785e; }
+.radar-contact-rebel { fill: #b7eeff; color: #65d8ff; }
+.radar-contact-station { fill: #d7ceff; color: #a28aff; }
+.radar-contact-planet { fill: #ffe4a3; color: #ffc968; }
+.radar-contact-wreck { fill: #e8d0b8; color: #d8a980; }
 .radar-contact-edge { opacity: .8; }
 .radar-player-glow { fill: rgba(189, 243, 255, .15); }
 .radar-player { fill: #e6fbff; filter: drop-shadow(0 0 4px #72deff); }

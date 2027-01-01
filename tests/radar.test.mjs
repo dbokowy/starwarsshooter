@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRadar, projectRadarContact, radarTargetRange, smoothRadarRange } from '../src/radar.js';
+import { createRadar, projectRadarContact, projectRadarLandmark, radarTargetRange, smoothRadarRange } from '../src/radar.js';
 import * as THREE from 'three';
 
 const origin = { x: 100, z: 50 };
@@ -34,6 +34,39 @@ test('zoom smoothly approaches its target and is stable for zero time', () => {
   assert.equal(smoothRadarRange(600, 300, 0), 600);
   assert.ok(smoothRadarRange(600, 300, .5) < 600 && smoothRadarRange(600, 300, .5) > 300);
   assert.ok(smoothRadarRange(300, 2000, .5) > 300 && smoothRadarRange(300, 2000, .5) < 2000);
+});
+
+test('landmarks keep their bearing and distant landmarks use a compressed outer band', () => {
+  const origin = { x: 0, z: 0 }, forward = { x: 0, z: -1 }, range = 500;
+  const near = projectRadarLandmark(origin, forward, { x: 250, z: 0 }, range);
+  const far = projectRadarLandmark(origin, forward, { x: 2500, z: 0 }, range);
+  const farther = projectRadarLandmark(origin, forward, { x: 12000, z: 0 }, range);
+  assert.ok(Math.abs(near.x - .5 * 49 / 65) < 1e-8);
+  assert.equal(near.y, 0);
+  assert.ok(far.x > 49 / 65 && far.x < farther.x && farther.x <= 1);
+  assert.equal(projectRadarLandmark(origin, forward, { x: NaN, z: 0 }, range), null);
+});
+
+test('landmarks follow their actual positions and disappear when removed', () => {
+  const oldDocument = globalThis.document;
+  const markers = [];
+  globalThis.document = { createElementNS() { return { attrs: {}, style: {}, classList: { toggle() {} }, setAttribute(key, value) { this.attrs[key] = value; } }; } };
+  try {
+    const element = { hidden: true, querySelector() { return { appendChild(marker) { markers.push(marker); } }; } };
+    const radar = createRadar(element), player = new THREE.Object3D();
+    const station = { position: new THREE.Vector3(2000, 0, -4000), type: 'station' };
+    const ship = { position: new THREE.Vector3(500, 0, 200), type: 'imperial' };
+    radar.update({ visible: true, player, allies: [], enemies: [], landmarks: [station, ship], now: 0 });
+    assert.equal(markers.length, 2);
+    assert.match(markers[0].attrs.class, /station/);
+    assert.match(markers[1].attrs.class, /imperial/);
+    const before = markers[1].attrs.cx;
+    ship.position.x += 500;
+    radar.update({ visible: true, player, allies: [], enemies: [], landmarks: [station, ship], now: 100 });
+    assert.notEqual(markers[1].attrs.cx, before);
+    radar.update({ visible: true, player, allies: [], enemies: [], landmarks: [station], now: 200 });
+    assert.equal(markers[1].style.display, 'none');
+  } finally { globalThis.document = oldDocument; }
 });
 
 test('radar updates moving contacts, reuses markers and hides removed contacts', () => {
