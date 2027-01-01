@@ -32,7 +32,7 @@ function makePickup(kind) {
 }
 
 /** Fixed-size pickup pool and one stored turbo charge, independent of combat. */
-export function createPowerups({ scene, player, random = Math.random, isSafe = () => true, onShield = () => false, onTurboReady = () => {}, torpedoes = null, onMissilesReady = () => {}, getSupplyAnchors = null, getRebelShips = null }) {
+export function createPowerups({ scene, player, random = Math.random, isSafe = () => true, onShield = () => false, onTurboReady = () => {}, torpedoes = null, onMissilesReady = () => {}, getSupplyAnchors = null, getRebelShips = null, getFirstLevelSpawn = null }) {
   const group = new THREE.Group(); group.name = 'powerups'; group.visible = false; scene.add(group);
   const items = ['shield', 'turbo', 'missiles'].map((kind, index) => {
     const node = makePickup(kind); group.add(node);
@@ -85,13 +85,15 @@ export function createPowerups({ scene, player, random = Math.random, isSafe = (
     }
     return byId;
   }
-  function spawn(item) {
-    forward.set(0, 0, -1).applyQuaternion(player.quaternion);
-    right.set(1, 0, 0).applyQuaternion(player.quaternion);
-    up.set(0, 1, 0).applyQuaternion(player.quaternion);
-    for (let attempt = 0; attempt < 20; attempt++) {
+  function spawn(item, level) {
+    const frame = (level === 1 && getFirstLevelSpawn?.()) || player;
+    forward.set(0, 0, -1).applyQuaternion(frame.quaternion);
+    right.set(1, 0, 0).applyQuaternion(frame.quaternion);
+    up.set(0, 1, 0).applyQuaternion(frame.quaternion);
+    const attempts = level === 1 && getFirstLevelSpawn ? 80 : 20;
+    for (let attempt = 0; attempt < attempts; attempt++) {
       const side = item.kind === 'shield' ? -1 : item.kind === 'turbo' ? 1 : 0;
-      candidate.copy(player.position).addScaledVector(forward, 150 + random() * 110)
+      candidate.copy(frame.position).addScaledVector(forward, 150 + random() * 110)
         .addScaledVector(right, side * (35 + random() * 70)).addScaledVector(up, (random() - .5) * 90 + (item.kind === 'missiles' ? 45 : 0));
       if (!isSafe(candidate, 15) || items.some(other => other.active && other !== item && other.position.distanceToSquared(candidate) < 70 * 70)) continue;
       if (item.hasSpawned && item.position.distanceToSquared(candidate) < 40 * 40) continue;
@@ -142,7 +144,7 @@ export function createPowerups({ scene, player, random = Math.random, isSafe = (
       }
       if (!item.active) {
         if (item.shipId) continue;
-        item.timer -= dt; if (item.timer <= 0) spawn(item);
+        item.timer -= dt; if (item.timer <= 0) spawn(item, level);
         continue;
       }
       item.age += dt; item.group.rotation.y += dt * 1.4;

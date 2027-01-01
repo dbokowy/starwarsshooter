@@ -471,6 +471,8 @@ const prepareTorpedoes = createTorpedoPreloader({ torpedoes,
   load: () => loadP07({lite: true, url: `${ASSETS_PATH}/p-07-lite.glb`}) });
 let hangarSupplyCache: { wreck: any; field: any; anchor: any } | null = null;
 const powerups = createPowerups({ scene, player: player.root,
+  getFirstLevelSpawn: () => ({ position: startPosition,
+    quaternion: firstLevelStartQuaternion(startPosition, planet?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(0, -2000, -12000)) }),
   getSupplyAnchors: () => {
     if (level !== 2) return [];
     const wreck = destroyedCapital.wreck, field = debrisController.field;

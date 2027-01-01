@@ -12,6 +12,40 @@ function setup(opts = {}) {
   return { scene, player, system, get repairs() { return repairs; } };
 }
 
+test('first-level pickups appear near the original start across waves, not near the current player', () => {
+  let seed = 41;
+  const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 0x100000000; };
+  const position = new THREE.Vector3(100, 25, 40), quaternion = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  const { system, player } = setup({ random, getFirstLevelSpawn: () => ({ position, quaternion }) });
+  player.position.set(4000, 500, -2000);
+  tick(system, player, .1, 1, 2);
+  assert.ok(system.items.every(item => !item.active));
+  tick(system, player, .1, 1, 3);
+  const pickups = system.items.filter(item => item.active);
+  assert.deepEqual(pickups.map(item => item.kind).sort(), ['shield', 'turbo']);
+  for (const item of pickups) {
+    assert.ok(item.position.distanceTo(position) < 300);
+    assert.ok(item.position.distanceTo(player.position) > 1000);
+  }
+  const before = pickups.map(item => item.position.clone());
+  player.position.set(-5000, -600, 3000);
+  tick(system, player, .1, 1, 4);
+  for (const [index, item] of pickups.entries()) {
+    assert.ok(item.active && item.position.distanceTo(position) < 300);
+    assert.ok(item.position.distanceTo(before[index]) >= 40);
+  }
+});
+
+test('first-level placement continues searching when nearby asteroid candidates are blocked', () => {
+  let attempts = 0;
+  const { system, player } = setup({ getFirstLevelSpawn: () => ({ position: new THREE.Vector3(), quaternion: new THREE.Quaternion() }),
+    isSafe: () => ++attempts > 20 });
+  player.position.set(4000, 0, 0);
+  tick(system, player, .1, 1, 3);
+  assert.equal(system.items.filter(item => item.active).length, 2);
+  assert.ok(attempts > 20);
+});
+
 test('level two supplies use the hangar positions, collect once and renew on a new wave', () => {
   let ammunition = 0;
   const positions = { shield: new THREE.Vector3(500, -100, 800), turbo: new THREE.Vector3(560, -100, 800), missiles: new THREE.Vector3(620, -100, 800) };
