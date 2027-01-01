@@ -105,6 +105,7 @@
           <label class="settings-range">Jasno&#347;&#263; ekranu <output id="setting-brightness-value"></output><input id="setting-brightness" type="range" min="50" max="150" step="5"></label>
           <label class="settings-range">Jasno&#347;&#263; o&#347;wietlenia <output id="setting-lighting-value"></output><input id="setting-lighting" type="range" min="40" max="160" step="5"></label>
           <label class="settings-select">Ustawienia graficzne<select id="setting-graphics"><option value="high">Wysokie</option><option value="medium">&#346;rednie</option><option value="low">Niskie</option></select></label>
+          <label class="settings-check"><input id="setting-radar" type="checkbox"> Pokazuj radar</label>
           <p class="settings-hint">Ni&#380;sza jako&#347;&#263; zmniejsza rozdzielczo&#347;&#263; obrazu i szczeg&#243;&#322;owo&#347;&#263; odleg&#322;ych wrak&#243;w.</p>
           <label class="settings-select">Poziom trudno&#347;ci<select id="setting-difficulty"><option value="easy">&#321;atwy</option><option value="normal">Normalny</option><option value="hard">Trudny</option></select></label>
           <p class="settings-hint">Trudniejszy poziom zwi&#281;ksza celno&#347;&#263; przeciwnik&#243;w.</p>
@@ -121,12 +122,15 @@
     </div>
   </div>
   <div id="fullscreen-button-wrapper">
-    <button id="campaign-open-hud" class="lexicon-open" aria-label="Projektowanie fal (K)" title="Projektowanie fal (K)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h11M4 10h8M4 15h7M17 7v7m-3.5-3.5h7M15 19h6"/></svg></button>
-    <button id="lexicon-open" class="lexicon-open" aria-label="Leksykon gry" title="Leksykon gry"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2.6-2-5.8-2.4-9-1.6v13.4c3.2-.8 6.4-.4 9 1.6 2.6-2 5.8-2.4 9-1.6V4.9c-3.2-.8-6.4-.4-9 1.6Zm0 0v13.4M5.8 8.3c1.4-.2 2.7 0 3.8.6M14.4 8.9c1.1-.6 2.4-.8 3.8-.6"/></svg></button>
-    <button id="settings-open" class="settings-open" aria-label="Ustawienia (Escape)" title="Ustawienia (Escape)">&#9881;</button>
-    <button id="fullscreen-btn" class="icon-btn fullscreen-btn icon-fullscreen" aria-label="W&#322;&#261;cz pe&#322;ny ekran" aria-pressed="false" title="W&#322;&#261;cz pe&#322;ny ekran">
-      <span class="sr-only">Pelny ekran</span>
-    </button>
+    <button id="menu-toggle" class="game-menu-toggle" type="button" aria-label="Menu gry" aria-controls="game-menu" aria-expanded="false" title="Menu gry"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <nav id="game-menu" class="game-menu" aria-label="Menu gry" hidden>
+      <span class="game-menu-heading">MENU GRY</span>
+      <button id="settings-open" type="button"><span class="game-menu-icon" aria-hidden="true">⚙</span><span>Ustawienia</span><small>Esc</small></button>
+      <button id="lexicon-open" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2.6-2-5.8-2.4-9-1.6v13.4c3.2-.8 6.4-.4 9 1.6 2.6-2 5.8-2.4 9-1.6V4.9c-3.2-.8-6.4-.4-9 1.6Zm0 0v13.4"/></svg><span>Leksykon</span></button>
+      <button id="campaign-open-menu" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h11M4 10h8M4 15h7M17 7v7m-3.5-3.5h7M15 19h6"/></svg><span>Builder fal</span><small>K</small></button>
+      <button id="fullscreen-btn" type="button" aria-label="Włącz pełny ekran" aria-pressed="false" title="Włącz pełny ekran"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span id="fullscreen-label">Włącz pełny ekran</span></button>
+      <button id="menu-restart" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.5 6M4 5v6h6"/></svg><span>Restart kampanii</span></button>
+    </nav>
   </div>
   <div id="debug-toggles" role="region" aria-label="Panel debugowania">
     <div class="debug-heading"><strong>DEBUG</strong><span>Ukryj: T</span></div>

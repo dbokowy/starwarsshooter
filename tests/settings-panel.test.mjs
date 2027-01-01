@@ -107,3 +107,14 @@ test('graphics quality is a saved setting and cancelled edits do not apply',()=>
     assert.equal(p.applied[0].graphicsQuality,'medium');
   }finally{p.restore()}
 });
+
+test('radar visibility is a draft until saved and survives reopening',()=>{
+  const p=setup();try {
+    p.click('settings-open');assert.equal(p.nodes['setting-radar'].checked,true);
+    p.nodes['setting-radar'].checked=false;p.nodes['setting-radar'].dispatch('change');p.click('settings-close');
+    p.click('settings-open');assert.equal(p.nodes['setting-radar'].checked,true);
+    p.nodes['setting-radar'].checked=false;p.nodes['setting-radar'].dispatch('change');p.click('settings-done');
+    assert.equal(p.applied.at(-1).radarVisible,false);
+    p.click('settings-open');assert.equal(p.nodes['setting-radar'].checked,false);
+  }finally{p.restore()}
+});

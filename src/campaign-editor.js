@@ -36,7 +36,7 @@ export function createCampaignEditor({ getPlan, onSave, onOpen, onClose, canOpen
   }
   function close() { if (!opened) return; opened = false; modal.hidden = true; onClose(); previousFocus?.focus?.(); }
   el('campaign-editor-open').addEventListener('click', open);
-  el('campaign-open-hud').addEventListener('click', open);
+  el('campaign-open-menu').addEventListener('click', open);
   el('campaign-close').addEventListener('click', close);
   el('campaign-map').addEventListener('change', event => { mapIndex = Number(event.target.value) - 1; waveIndex = 0; render(); });
   el('campaign-map-name').addEventListener('input', event => { draft.maps[mapIndex].name = event.target.value; });

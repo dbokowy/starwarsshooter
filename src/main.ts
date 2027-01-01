@@ -43,6 +43,7 @@ import { createNebulaBackdrop } from './nebula-backdrop.js';
 import { createAlliedSquadron } from './allied-squadron.js';
 import { getAllyEdgeIndicator, isAllyBehindPlayer } from './ally-indicators.js';
 import { createRadar } from './radar.js';
+import { createGameMenu } from './game-menu.js';
 import { defaultCampaign, validateCampaign, plannedWave, nextPlannedEncounter, encounterTypes } from './campaign-plan.js';
 import { createCampaignEditor } from './campaign-editor.js';
 import { createJsonStore } from './json-store.js';
@@ -599,6 +600,7 @@ function renderWithLighting(): void {
 }
 function applyGameSettings(next = gameSettings, persist = true): void {
   gameSettings = normalizeSettings(next);
+  if (radarElement && !gameSettings.radarVisible) radarElement.hidden = true;
   const profile = graphicsProfile(gameSettings.graphicsQuality);
   renderer.setPixelRatio((IS_MOBILE ? 1 : Math.min(2, window.devicePixelRatio || 1)) * profile.resolution);
   debrisController.setQuality(gameSettings.graphicsQuality);
@@ -635,6 +637,12 @@ function updateDebugWaveOptions(): void {
   nextWaveSelect.value = String(Math.min(previous, count));
 }
 function setupSettings(): void {
+  createGameMenu({button: document.getElementById('menu-toggle'), menu: document.getElementById('game-menu'),
+    wrapper: document.getElementById('fullscreen-button-wrapper'),
+    canOpen: () => gameStarted && !settingsOpen && !levelLoading && !levelTransition,
+    onOpen: pauseForPanel, onClose: resumeFromPanel,
+    onRestart: () => { if (window.confirm('Rozpocząć kampanię od nowa? Obecny postęp zostanie utracony.')) void restartGame(); }
+  });
   createCampaignEditor({ getPlan: () => campaignPlan, canOpen: () => !settingsOpen && !levelLoading && !levelTransition,
     onOpen: pauseForPanel, onClose: resumeFromPanel,
     onSave: async (plan: typeof campaignPlan) => {
@@ -968,7 +976,7 @@ function update() {
     if (backgroundBattle?.group.visible) for (const ship of backgroundBattle.capitalShips) landmarks.push({ position: ship.position, type: 'rebel' });
     for (const [key, ship] of extraRebelShipStates) if (extraRebelShips.get(key)?.visible) landmarks.push({ position: ship.position, type: 'rebel' });
   }
-  radar.update({ visible: gameStarted && !player.isDestroyed(), player: player.root,
+  radar.update({ visible: gameSettings.radarVisible && gameStarted && !player.isDestroyed(), player: player.root,
     allies: alliedSquadron?.getIndicatorTargets().filter(target => target.active).map(target => target.root) ?? [],
     enemies: enemies.getEnemyRoots().filter(root => root.visible), landmarks, now });
   explosions.update(delta);
@@ -1938,6 +1946,10 @@ function setupFullscreenToggle(): void {
     fullscreenBtn.setAttribute('aria-pressed', String(active));
     fullscreenBtn.setAttribute('aria-label', label);
     fullscreenBtn.title = label;
+    const text = document.getElementById('fullscreen-label');
+    if (text) text.textContent = label;
+    const icon = fullscreenBtn.querySelector('svg path');
+    if (icon) icon.setAttribute('d', active ? 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' : 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5');
   };
   fullscreenBtn.addEventListener('click', () => {
     if (!document.fullscreenElement) {

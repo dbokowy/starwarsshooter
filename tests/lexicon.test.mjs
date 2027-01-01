@@ -44,16 +44,15 @@ test('encyklopedia obejmuje statki i kluczowe mechaniki obecne w grze', () => {
 });
 
 
-test('the HUD lexicon button has an accessible book icon and no visible text label', () => {
+test('the lexicon is available through the game menu with an accessible label', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const button = html.match(/<button id="lexicon-open"[\s\S]*?<\/button>/)?.[0];
   assert.ok(button);
-  assert.match(button, /aria-label="Leksykon gry"/);
-  assert.match(button, /<svg[^>]*aria-hidden="true"/);
-  assert.doesNotMatch(button, />Leksykon<\/button>/);
+  assert.match(button, /Leksykon/);
+  assert.match(html, /id="game-menu"/);
 });
 
-test('settings do not contain a lexicon button and the HUD retains direct access', () => {
+test('settings do not contain a lexicon button and the game menu provides access', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const panel = readFileSync(new URL('../src/settings-panel.js', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /id="settings-lexicon"/);

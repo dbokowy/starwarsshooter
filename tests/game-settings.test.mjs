@@ -12,6 +12,14 @@ test('settings validate, clamp and round-trip without losing defaults', () => {
   memory.v='not json';assert.deepEqual(settings.loadSettings(memory),settings.normalizeSettings({}));
 });
 
+test('radar visibility defaults to on and persists when changed', () => {
+  assert.equal(settings.normalizeSettings({}).radarVisible, true);
+  assert.equal(settings.normalizeSettings({radarVisible: false}).radarVisible, false);
+  const memory={v:null,getItem(){return this.v},setItem(_k,v){this.v=v}};
+  settings.saveSettings(memory, settings.normalizeSettings({radarVisible:false}));
+  assert.equal(settings.loadSettings(memory).radarVisible, false);
+});
+
 test('key assignments reject reserved and already assigned keys', () => {
   const cfg=settings.normalizeSettings({});
   assert.equal(settings.assignKey(cfg,'yawLeft','Escape').ok,false);

@@ -26,11 +26,12 @@ export function createSettingsPanel({ initial, onChange, onOpen, onClose, onAudi
   }
   function render() {
     for (const [id,key] of sliders) {const value=Math.round(settings[key]*100);el(`setting-${id}`).value=String(value);el(`setting-${id}-value`).textContent=`${value}%`;}
-    el('setting-mute').checked=settings.musicMuted;el('setting-difficulty').value=settings.difficulty;el('setting-graphics').value=settings.graphicsQuality;
+    el('setting-mute').checked=settings.musicMuted;el('setting-radar').checked=settings.radarVisible;el('setting-difficulty').value=settings.difficulty;el('setting-graphics').value=settings.graphicsQuality;
   }
   function change(next,keys=false){settings=next;render();if(keys)renderBindings();}
   for(const [id,key] of sliders)el(`setting-${id}`).addEventListener('input',event=>{change({...settings,[key]:Number(event.target.value)/100});if(id==='music'||id==='sfx')onAudioPreview(settings,id)});
   el('setting-mute').addEventListener('change',event=>{change({...settings,musicMuted:event.target.checked});onAudioPreview(settings,'music')});
+  el('setting-radar').addEventListener('change',event=>change({...settings,radarVisible:event.target.checked}));
   el('setting-difficulty').addEventListener('change',event=>change({...settings,difficulty:event.target.value}));
   el('setting-graphics').addEventListener('change',event=>change({...settings,graphicsQuality:event.target.value}));
   el('settings-reset').addEventListener('click',()=>{capturing=null;status.textContent='Wybrano ustawienia domyślne. Zapisz, aby je zastosować.';change(normalizeSettings({}),true);onAudioPreview(settings,'music')});
