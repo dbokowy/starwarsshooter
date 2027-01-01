@@ -35,3 +35,10 @@ test('detached fragments inside the model also act as real cover', () => {
   const collider = createWreckCollider(root);
   assert.ok(collider.hitSegment(new THREE.Vector3(100, 0, 20), new THREE.Vector3(100, 0, -20), 0));
 });
+
+test('a long swept path detects a near-edge hit while preserving a close miss', () => {
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(10,10,10));
+  const collider=createWreckCollider(mesh,{cellSize:40});
+  assert.ok(collider.hitSegment(new THREE.Vector3(5.5,0,10000),new THREE.Vector3(5.5,0,-10000),1));
+  assert.equal(collider.hitSegment(new THREE.Vector3(6.1,0,10000),new THREE.Vector3(6.1,0,-10000),1),false);
+});

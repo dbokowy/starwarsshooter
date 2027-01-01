@@ -21,6 +21,7 @@ import { getLevelTwoLoadingTip, LEVEL_TWO_MIN_LOADING_MS, prepareLevelAssets } f
 import { isEnemyPresentation, renderWithoutFrozenCombat } from './presentation-visibility.js';
 import { createPowerups, TURBO_DURATION } from './powerups.js';
 import { createAudioUnlock } from './audio-unlock.js';
+import { createCapitalCollisions } from './capital-collision.js';
 import { createTorpedoSystem } from './torpedoes.js';
 import { createTorpedoLaunchSound } from './torpedo-launch-sound.js';
 import { updateTorpedoAmmoHud } from './torpedo-hud.js';
@@ -134,6 +135,13 @@ let levelTwoSun: THREE.Object3D | null = null;
 let mainSunLight: THREE.DirectionalLight | null = null;
 const levelOneLightPosition = new THREE.Vector3();
 let level = 1;
+const capitalCollisions = createCapitalCollisions({ getShips: () => {
+  if (level !== 2) return [];
+  const ships: any[] = levelTwoDestroyer?.visible ? [...(levelTwoImperialShips ?? [])] : [];
+  if (backgroundBattle?.group.visible) ships.push(...backgroundBattle.capitalShips);
+  for (const [key, ship] of extraRebelShipStates) if (extraRebelShips.get(key)?.visible) ships.push(ship);
+  return ships;
+} });
 let levelTransition = false;
 let levelLoading = false;
 let deathStarCloseup = false;
@@ -782,7 +790,7 @@ function update() {
 
   if (arrivalControlLocked) player.pauseForPresentation(delta);
   else player.update(delta, inputController.state);
-  if (level === 2) capitalMotion.update(delta);
+  if (level === 2) { capitalCollisions.snapshot(); capitalMotion.update(delta); }
   powerups.update({ delta, level, wave: activeWave, enabled: gameStarted && !player.isDestroyed() && !levelLoading && !levelTransition && !isWavePresentation(), previousPosition: prevPlayerPos });
   if (player.turboActive && powerups.turbo.remaining <= 0) player.setTurboActive(false);
   updateTurboHud();
@@ -790,7 +798,8 @@ function update() {
   if (gameStarted && !player.isDestroyed()) {
     if (level === 2 && !arrivalControlLocked && !freeFlight) wreckEnemyCollisions.snapshot(enemies);
     enemies.update(delta, player, camera, buildObstacles(), now, onPlayerHit, onEnemyDestroyed, showEnemyBars, alliedSquadron?.getCombatRoots(), level === 2, onAllyHit, arrivalControlLocked, level === 2 ? hitBattlefieldWreck : undefined, followingWaveArrival);
-    if (level === 2 && !arrivalControlLocked && !freeFlight && gameStarted) wreckEnemyCollisions.resolve(enemies, hitBattlefieldWreck, onEnemyDestroyed);
+    if (level === 2 && !arrivalControlLocked && !freeFlight && gameStarted) wreckEnemyCollisions.resolve(enemies,
+      (from: THREE.Vector3, to: THREE.Vector3, radius: number) => hitBattlefieldWreck(from, to, radius) || capitalCollisions.hitSegment(from, to, radius), onEnemyDestroyed);
     alliedSquadron?.update(delta, elapsed, arrivalControlLocked, level === 2 ? hitBattlefieldWreck : hitAllyProjectileAsteroid);
     if (followingWaveArrival) {
       const progress = (now - waveArrivalStarted) / waveArrivalDurationMs;
@@ -856,7 +865,8 @@ function update() {
     destroyedCapital.update(elapsed);
     if (gameStarted && !player.isDestroyed() && !arrivalControlLocked && !freeFlight && !respawnGrace) {
       const wreck = debrisController.hitPlayer(prevPlayerPos, player.root.position, player.collisionRadius);
-      if (wreck || destroyedCapital.hitSegment(prevPlayerPos, player.root.position, player.collisionRadius)) {
+      if (wreck || destroyedCapital.hitSegment(prevPlayerPos, player.root.position, player.collisionRadius) ||
+          capitalCollisions.hitSegment(prevPlayerPos, player.root.position, player.collisionRadius)) {
         explosions.trigger(wreck?.position ?? player.root.position, player.collisionRadius * 1.6);
         handlePlayerDestroyed(true);
         enemies.setActive(false);
@@ -2105,6 +2115,7 @@ async function startLevelTwo(): Promise<void> {
       if (loadingTextEl) loadingTextEl.textContent = `Ładowanie poziomu 2: ${completed + 1}/${total + 1}`;
     });
     if (level !== 2 || !gameStarted) throw new Error('Przejście zostało przerwane');
+    if (!await capitalCollisions.prepare({ isActive: () => level === 2 && gameStarted })) throw new Error('Przejście zostało przerwane');
     if (capitalFire && !await capitalFire.prepareSurfaces({ isActive: () => level === 2 && gameStarted })) throw new Error('Przejście zostało przerwane');
     if (loadingBarFill) loadingBarFill.style.width = '100%';
     debrisController.restore();

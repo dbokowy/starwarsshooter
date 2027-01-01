@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // Static spatial hash of the actual rendered wreck and attached fragments.
 // The separate instanced debris field keeps its own bounded collision shapes.
-export function* createWreckColliderSteps(model, { cellSize = 80, includeMesh = () => true } = {}) {
+export function* createWreckColliderSteps(model, { cellSize = 80, minSampleStep = 2, includeMesh = () => true } = {}) {
   model.updateWorldMatrix(true, true);
   const hull = model;
   const meshes = [];
@@ -55,10 +55,22 @@ export function* createWreckColliderSteps(model, { cellSize = 80, includeMesh = 
       const i=id*9; a.fromArray(vertices,i); b.fromArray(vertices,i+3); c.fromArray(vertices,i+6);
       if (length > 1e-10 && ray.intersectTriangle(a,b,c,false,hit) && hit.distanceToSquared(from) <= length*length) return true;
       if (!r) return false;
+      // Only sample the portion of the path close to this triangle; otherwise
+      // a long swept movement can repeat the distance test thousands of times.
+      let near=0, far=1;
+      for (const axis of ['x','y','z']) {
+        const low=Math.min(a[axis],b[axis],c[axis])-r, high=Math.max(a[axis],b[axis],c[axis])+r;
+        const delta=to[axis]-from[axis];
+        if (Math.abs(delta)<1e-12) { if (from[axis]<low || from[axis]>high) return false; continue; }
+        let t0=(low-from[axis])/delta, t1=(high-from[axis])/delta;
+        if (t0>t1) [t0,t1]=[t1,t0];
+        near=Math.max(near,t0);far=Math.min(far,t1);
+        if (near>far) return false;
+      }
       triangle.set(a,b,c);
-      const steps=Math.max(1,Math.ceil(length/Math.max(r,2)));
+      const steps=Math.max(1,Math.ceil(length*(far-near)/Math.max(r,minSampleStep)));
       for (let step=0;step<=steps;step++) {
-        point.lerpVectors(from,to,step/steps); triangle.closestPointToPoint(point,closest);
+        point.lerpVectors(from,to,near+(far-near)*step/steps); triangle.closestPointToPoint(point,closest);
         if (closest.distanceToSquared(point) <= r*r) return true;
       }
       return false;
