@@ -12,6 +12,46 @@ function setup(opts = {}) {
   return { scene, player, system, get repairs() { return repairs; } };
 }
 
+test('level two supplies use the hangar positions, collect once and renew on a new wave', () => {
+  let ammunition = 0;
+  const positions = { shield: new THREE.Vector3(500, -100, 800), turbo: new THREE.Vector3(560, -100, 800), missiles: new THREE.Vector3(620, -100, 800) };
+  let anchors = [{ id: 'wreck-hangar', pickupPositions: positions }];
+  const { system, player, ...context } = setup({ getSupplyAnchors: () => anchors,
+    torpedoes: { getCount: () => ammunition, setCount: n => { ammunition = n; } } });
+  tick(system, player, .1, 2, 1);
+  const supplies = system.items.filter(item => item.shipId === 'wreck-hangar');
+  assert.equal(supplies.length, 3);
+  for (const item of supplies) assert.ok(item.active && item.position.equals(positions[item.kind]));
+  assert.ok(system.items.filter(item => !item.shipId).every(item => !item.active));
+  const shield = supplies.find(item => item.kind === 'shield');
+  player.position.copy(shield.position); tick(system, player, .1, 2, 1);
+  assert.equal(shield.active, false);
+  player.position.set(0, 0, 0); tick(system, player, .1, 2, 2);
+  assert.equal(shield.active, true);
+  const missiles = supplies.find(item => item.kind === 'missiles');
+  player.position.copy(missiles.position); tick(system, player, .1, 2, 2);
+  assert.equal(ammunition, 2);
+  anchors = []; tick(system, player, .1, 2, 2);
+  assert.ok(supplies.every(item => !item.group.visible));
+});
+
+test('hangar set refills shield and turbo and respects the two-torpedo cap', () => {
+  for (const initial of [0, 1, 2]) {
+    let ammo = initial, repairs = 0;
+    const pickupPositions = { shield: new THREE.Vector3(500, 0, 0), missiles: new THREE.Vector3(570, 0, 0), turbo: new THREE.Vector3(640, 0, 0) };
+    const { system, player } = setup({ getSupplyAnchors: () => [{ id: 'wreck-hangar', pickupPositions }],
+      onShield: () => { repairs++; return true; }, torpedoes: { getCount: () => ammo, setCount: n => { ammo = n; } } });
+    tick(system, player, .1, 2, 1);
+    assert.ok(system.activateTurbo());
+    for (const kind of ['shield', 'missiles', 'turbo']) {
+      const item = system.items.find(x => x.shipId === 'wreck-hangar' && x.kind === kind);
+      player.position.copy(item.position); tick(system, player, .1, 2, 1);
+      assert.equal(item.active, kind === 'missiles' && initial === 2);
+    }
+    assert.equal(repairs, 1); assert.equal(ammo, 2); assert.equal(system.turbo.ready, true);
+  }
+});
+
 test('level two supplies follow each rebel capital ship and renew only collected items on the next wave', () => {
   let ammunition = 0;
   const ships = [

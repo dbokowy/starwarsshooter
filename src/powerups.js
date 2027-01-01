@@ -32,7 +32,7 @@ function makePickup(kind) {
 }
 
 /** Fixed-size pickup pool and one stored turbo charge, independent of combat. */
-export function createPowerups({ scene, player, random = Math.random, isSafe = () => true, onShield = () => false, onTurboReady = () => {}, torpedoes = null, onMissilesReady = () => {}, getRebelShips = null }) {
+export function createPowerups({ scene, player, random = Math.random, isSafe = () => true, onShield = () => false, onTurboReady = () => {}, torpedoes = null, onMissilesReady = () => {}, getSupplyAnchors = null, getRebelShips = null }) {
   const group = new THREE.Group(); group.name = 'powerups'; group.visible = false; scene.add(group);
   const items = ['shield', 'turbo', 'missiles'].map((kind, index) => {
     const node = makePickup(kind); group.add(node);
@@ -74,7 +74,7 @@ export function createPowerups({ scene, player, random = Math.random, isSafe = (
     items.forEach((item, index) => { item.active = false; item.group.visible = false; item.group.rotation.set(0, 0, 0); item.age = 0; item.timer = [4, 12, 22][index % 3]; item.hasSpawned = false; item.waveKey = null; });
   }
   function syncRebelSupplies() {
-    const ships = getRebelShips() || [];
+    const ships = (getSupplyAnchors || getRebelShips)() || [];
     const byId = new Map(ships.map(ship => [ship.id, ship]));
     for (const ship of ships) {
       if (items.some(item => item.shipId === ship.id)) continue;
@@ -120,16 +120,19 @@ export function createPowerups({ scene, player, random = Math.random, isSafe = (
     if (!available) return;
     segment.set(previousPosition, player.position);
     const stationary = previousPosition.distanceToSquared(player.position) < 1e-10;
-    const anchored = level === 2 && !!getRebelShips;
+    const anchored = level === 2 && !!(getSupplyAnchors || getRebelShips);
     const ships = anchored ? syncRebelSupplies() : new Map();
     for (const item of items) {
       if (anchored !== !!item.shipId) { item.active = false; item.group.visible = false; continue; }
       if (item.shipId) {
         const ship = ships.get(item.shipId);
         if (!ship) { item.group.visible = false; continue; }
-        const side = item.kind === 'shield' ? -1 : item.kind === 'turbo' ? 1 : 0;
-        localOffset.set(side * 55, 0, 0).applyQuaternion(ship.orientation);
-        item.position.copy(ship.position).add(localOffset); item.position.y += ship.pickupHeight;
+        if (ship.pickupPositions) item.position.copy(ship.pickupPositions[item.kind]);
+        else {
+          const side = item.kind === 'shield' ? -1 : item.kind === 'turbo' ? 1 : 0;
+          localOffset.set(side * 55, 0, 0).applyQuaternion(ship.orientation);
+          item.position.copy(ship.position).add(localOffset); item.position.y += ship.pickupHeight;
+        }
         if (item.waveKey !== waveKey) { item.waveKey = waveKey; item.active = true; item.age = 0; }
         item.group.visible = item.active;
       }

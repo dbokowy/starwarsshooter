@@ -469,12 +469,22 @@ const torpedoes = createTorpedoSystem({
 });
 const prepareTorpedoes = createTorpedoPreloader({ torpedoes,
   load: () => loadP07({lite: true, url: `${ASSETS_PATH}/p-07-lite.glb`}) });
+let hangarSupplyCache: { wreck: any; field: any; anchor: any } | null = null;
 const powerups = createPowerups({ scene, player: player.root,
-  getRebelShips: () => {
+  getSupplyAnchors: () => {
     if (level !== 2) return [];
-    const ships = backgroundBattle?.group.visible ? [...backgroundBattle.capitalShips] : [];
-    for (const [key, ship] of extraRebelShipStates) if (extraRebelShips.get(key)?.visible) ships.push(ship);
-    return ships;
+    const wreck = destroyedCapital.wreck, field = debrisController.field;
+    if (!wreck || !field) return [];
+    if (!hangarSupplyCache || hangarSupplyCache.wreck !== wreck || hangarSupplyCache.field !== field) {
+      const positions = wreck.getHangarSupplyPositions((point: THREE.Vector3, from: THREE.Vector3, to: THREE.Vector3) => {
+        const area = LEVEL_TWO_PLAY_AREA;
+        return [point, from, to].every(p => p.x > area.minX + 30 && p.x < area.maxX - 30 &&
+          p.y > area.minY + 30 && p.y < area.maxY - 30 && p.z > area.minZ + 30 && p.z < area.maxZ - 30) &&
+          !debrisController.hitSegment(from, to, 18) && !capitalCollisions.hitSegment(from, to, 18);
+      });
+      hangarSupplyCache = { wreck, field, anchor: positions ? { id: 'wreck-hangar', pickupPositions: positions } : null };
+    }
+    return hangarSupplyCache.anchor ? [hangarSupplyCache.anchor] : [];
   },
   isSafe: (point: THREE.Vector3, radius: number) => {
     const area = level === 2 ? LEVEL_TWO_PLAY_AREA : PLAY_AREA;
@@ -513,7 +523,7 @@ function updateTurboHud(): void {
   if (pickupNoticeEl && pickupNoticeUntil && performance.now() >= pickupNoticeUntil) { pickupNoticeEl.hidden = true; pickupNoticeUntil = 0; }
 }
 function resetPowerups(): void {
-  powerups.reset(); player.setTurboActive(false); pickupNoticeUntil = 0;
+  hangarSupplyCache = null; powerups.reset(); player.setTurboActive(false); pickupNoticeUntil = 0;
   if (pickupNoticeEl) pickupNoticeEl.hidden = true;
   updateTurboHud();
 }

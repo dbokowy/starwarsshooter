@@ -5,6 +5,7 @@ import { createFireParticles } from './fire-particles.js';
 import { createElectricDamage } from './electric-damage.js';
 import { createWreckColliderSteps } from './wreck-collision.js';
 import { createWreckLighting } from './wreck-lighting.js';
+import { findHangarSupplyPositions } from './hangar-supplies.js';
 
 function* createDestroyedCapitalWreckSteps({ source, animations = [], mobile = false }) {
   const group = new THREE.Group(); group.name = 'destroyed-capital-wreck';
@@ -42,6 +43,15 @@ function* createDestroyedCapitalWreckSteps({ source, animations = [], mobile = f
   model.position.sub(center); scaled.add(model); group.add(scaled);
   group.updateMatrixWorld(true);
   const collider = yield* createWreckColliderSteps(model, { includeMesh: node => !isResidualPart(node) });
+  const hangarBox = new THREE.Box3(), hangar = model.getObjectByName('Hangar');
+  if (hangar) {
+    const inverse = scaled.matrixWorld.clone().invert(), relative = new THREE.Matrix4();
+    hangar.traverse(node => {
+      if (!node.isMesh || !node.geometry?.attributes.position || isResidualPart(node)) return;
+      if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+      if (node.geometry.boundingBox) hangarBox.union(node.geometry.boundingBox.clone().applyMatrix4(relative.multiplyMatrices(inverse, node.matrixWorld)));
+    });
+  }
   const hull = new THREE.Box3().setFromObject(model), middle = hull.getCenter(new THREE.Vector3()), extent = hull.getSize(new THREE.Vector3());
   const anchors = [], bins = Array.from({ length: 18 }, () => null), point = new THREE.Vector3(), normal = new THREE.Vector3();
   // Sample actual surface vertices rather than repeatedly raycasting the whole
@@ -136,6 +146,9 @@ function* createDestroyedCapitalWreckSteps({ source, animations = [], mobile = f
     if (fireEnabled) fire.update(time); else fire.points.visible = false;
   }
   return { group, update, collider, hitSegment(from, to, radius) { return group.visible && collider.hitSegment(from, to, radius); },
+    getHangarSupplyPositions(isClear = () => true) {
+      return findHangarSupplyPositions(scaled, hangarBox, (point, from, to) => !collider.hitSegment(from, to, 18) && isClear(point, from, to));
+    },
     setFireEnabled(enabled) { fireEnabled = !!enabled; if (!fireEnabled) fire.points.visible = false; } };
 }
 
