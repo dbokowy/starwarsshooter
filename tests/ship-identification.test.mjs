@@ -20,6 +20,7 @@ test('wingmen retain their blue health bars without a circular marker', () => {
   assert.ok(!root.getObjectByName('ally-faction-outline'));
   const bar = root.getObjectByName('allied-health-bar'), fill = bar.getObjectByName('allied-health-fill');
   assert.ok(bar && fill && fill.material.color.b > fill.material.color.r);
+  assert.ok(!bar.getObjectByName('status-mark-W'), 'wingman health bars have no letter marker');
   squad.update(.1, .1, true); squad.update(.1, .2, false);
   assert.ok(!root.getObjectByName('ally-faction-outline'));
   squad.takeDamage(root, 100); assert.equal(squad.activeCount, 0);

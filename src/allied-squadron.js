@@ -3,7 +3,6 @@ import { orientForward, steerForward } from './flight-steering.js';
 import { createElectricDamage } from './electric-damage.js';
 import { createEngineMalfunction } from './player-engine-malfunction.js';
 import { createPlayerDamageVisuals } from './player-damage-visuals.js';
-import { createStatusMark } from './ship-identification.js';
 import { allyCountForEncounter } from './level-flow.js';
 
 // Small, independent combat escorts; their shots only consider the active enemy squadron.
@@ -23,7 +22,6 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
     const background = new THREE.Mesh(barBackground, barBackgroundMaterial);
     const fill = new THREE.Mesh(barGeometry, barMaterial); fill.name = 'allied-health-fill'; fill.position.z = .02;
     bar.add(background, fill); root.add(bar);
-    const mark = createStatusMark('W', 'ally'); mark.position.x = -barWidth / 2 - 1.1; bar.add(mark);
     return { root, nextFire: 0.8 + index * 0.9, initialized: false, velocity: new THREE.Vector3(),
       waypoint: new THREE.Vector3(), nextDecision: 0, targetRoot: null, returning: false, bank: 0,
       arrivalStart: new THREE.Vector3(), arrivalProgress: 0,

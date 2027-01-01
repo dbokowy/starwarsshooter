@@ -171,7 +171,6 @@ canvas {
 .player-lives { position: fixed; left: 16px; bottom: 24px; z-index: 12; pointer-events: none;
   padding: 8px 10px 6px; border-left: 2px solid #7ecfff; border-radius: 6px;
   background: rgba(6, 12, 22, .62); }
-.player-lives-label { display: block; color: #b7e9ff; font: 700 9px/1.2 sans-serif; letter-spacing: .12em; }
 .player-lives-icons { display: flex; gap: 3px; }
 .player-lives .life-icon { width: 31px; height: 31px; }
 .player-lives .life-icon.down { background-color: #16304f; opacity: .35; filter: none; }
@@ -1255,7 +1254,6 @@ body.is-touch .player-lives {
   padding: 5px 6px; backdrop-filter: none;
 }
 body.is-touch .player-lives .life-icon { width: 22px; height: 22px; filter: none; }
-body.is-touch .player-lives-label { font-size: 8px; }
 body.is-touch #fullscreen-button-wrapper { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); gap: 6px; }
 body.is-touch .fullscreen-btn { width: 44px; height: 44px; }
 body.is-touch #controls-modal .controls-card { min-width: 0; max-height: calc(100dvh - 24px); overflow-y: auto; }
