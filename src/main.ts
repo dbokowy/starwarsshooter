@@ -20,6 +20,7 @@ import { createLevelIntro, firstLevelStartQuaternion } from './level-intro.js';
 import { getLevelTwoLoadingTip, LEVEL_TWO_MIN_LOADING_MS, prepareLevelAssets } from './level-loading.js';
 import { isEnemyPresentation, renderWithoutFrozenCombat } from './presentation-visibility.js';
 import { createPowerups, TURBO_DURATION } from './powerups.js';
+import { createAudioUnlock } from './audio-unlock.js';
 import { createTorpedoSystem } from './torpedoes.js';
 import { createTorpedoLaunchSound } from './torpedo-launch-sound.js';
 import { updateTorpedoAmmoHud } from './torpedo-hud.js';
@@ -1050,6 +1051,10 @@ function removeGestureListeners() {
 }
 
 addGestureListeners();
+// Music can remove its own gesture listeners after playback starts; game SFX
+// need an independent unlock, including a retry after browser interruption.
+const unlockGameAudio = createAudioUnlock(listener.context);
+for (const event of [...gestureEvents, 'keydown']) window.addEventListener(event, unlockGameAudio, { passive: true });
 
 function loadBackgroundMusic() {
   levelMusic.start();
