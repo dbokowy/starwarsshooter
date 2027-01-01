@@ -12,6 +12,54 @@ function setup(opts = {}) {
   return { scene, player, system, get repairs() { return repairs; } };
 }
 
+test('level two supplies follow each rebel capital ship and renew only collected items on the next wave', () => {
+  let ammunition = 0;
+  const ships = [
+    { id: 'frigate', position: new THREE.Vector3(1000, 100, -500), orientation: new THREE.Quaternion(), pickupHeight: 100 },
+    { id: 'venator', position: new THREE.Vector3(-1000, -200, -900), orientation: new THREE.Quaternion(), pickupHeight: 180 }
+  ];
+  const {system,player}=setup({getRebelShips:()=>ships,torpedoes:{getCount:()=>ammunition,setCount:n=>{ammunition=n;}}});
+  tick(system,player,.1,2,1);
+  const supplies=system.items.filter(item=>item.shipId);
+  assert.equal(supplies.length,6);
+  for (const ship of ships) {
+    const set=supplies.filter(item=>item.shipId===ship.id);
+    assert.deepEqual(set.map(item=>item.kind).sort(),['missiles','shield','turbo']);
+    assert.ok(set.every(item=>item.active && item.position.y>ship.position.y));
+  }
+  const shield=supplies.find(item=>item.shipId==='frigate'&&item.kind==='shield');
+  const missile=supplies.find(item=>item.shipId==='frigate'&&item.kind==='missiles');
+  const initial=shield.position.clone();ships[0].position.add(new THREE.Vector3(100,30,-40));
+  tick(system,player,.1,2,1);
+  assert.ok(shield.position.clone().sub(initial).distanceTo(new THREE.Vector3(100,30,-40))<1e-6,'pickups follow the moving hull');
+  const missilePosition=missile.position.clone();
+  player.position.copy(shield.position);tick(system,player,.1,2,1);
+  assert.equal(shield.active,false);assert.equal(missile.active,true);
+  player.position.set(0,0,0);
+  for(let i=0;i<500;i++) tick(system,player,.1,2,1);
+  assert.equal(shield.active,false,'collected supplies stay consumed for the wave');
+  tick(system,player,.1,2,2);
+  assert.ok(shield.active && missile.active);
+  assert.ok(missile.position.equals(missilePosition),'uncollected items keep their position on a new wave');
+  assert.ok(system.items.filter(item=>!item.shipId).every(item=>!item.active),'no duplicates near the player');
+});
+
+test('anchored torpedo pickups refill up to the limit and do not reload model files per ship', async () => {
+  for (const initial of [0,1,2]) {
+    let ammunition=initial, loads=0;
+    const ships=[{id:'one',position:new THREE.Vector3(1000,0,0),orientation:new THREE.Quaternion(),pickupHeight:100},
+      {id:'two',position:new THREE.Vector3(-1000,0,0),orientation:new THREE.Quaternion(),pickupHeight:100}];
+    const {system,player}=setup({getRebelShips:()=>ships,torpedoes:{getCount:()=>ammunition,setCount:n=>{ammunition=n;}}});
+    tick(system,player,.1,2,1);
+    await system.loadModels({loadAsync:async()=>{loads++;return {scene:new THREE.Group()};}},'/assets');
+    assert.equal(loads,3);
+    const item=system.items.find(x=>x.shipId==='one'&&x.kind==='missiles');
+    assert.ok(item.group.getObjectByName('pickup-model-missiles'));
+    player.position.copy(item.position);tick(system,player,.01,2,1);
+    assert.equal(ammunition,2);assert.equal(item.active,initial===2);
+  }
+});
+
 test('a map starts with one turbo charge and each new wave restores it once, including while turbo is active', () => {
   const {system,player}=setup();
   assert.equal(system.turbo.ready,true,'a charge is available from the start');

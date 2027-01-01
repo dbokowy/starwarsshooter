@@ -272,8 +272,10 @@ export function createBackgroundBattle({ xwing, tie, frigate, mobile = false, pl
   let lastTime = 0;
   const frigateFleet = fleets[2];
   capitalShips.forEach((ship, i) => {
+    ship.id = `frigate-${i}`;
     ship.applyPose = () => {
       unitScale.setScalar(safeBackgroundScale(frigateFleet, ship.position, ship.yaw, ship.size));
+      ship.pickupHeight = frigateFleet.halfSize.y * unitScale.y + 80;
       matrix.compose(ship.position, ship.orientation, unitScale);
       for (const part of frigateFleet.parts) { final.multiplyMatrices(matrix, part.local); part.mesh.setMatrixAt(i, final); part.mesh.instanceMatrix.needsUpdate = true; }
     };

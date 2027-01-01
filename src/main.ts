@@ -458,6 +458,12 @@ const torpedoes = createTorpedoSystem({
 const prepareTorpedoes = createTorpedoPreloader({ torpedoes,
   load: () => loadP07({lite: true, url: `${ASSETS_PATH}/p-07-lite.glb`}) });
 const powerups = createPowerups({ scene, player: player.root,
+  getRebelShips: () => {
+    if (level !== 2) return [];
+    const ships = backgroundBattle?.group.visible ? [...backgroundBattle.capitalShips] : [];
+    for (const [key, ship] of extraRebelShipStates) if (extraRebelShips.get(key)?.visible) ships.push(ship);
+    return ships;
+  },
   isSafe: (point: THREE.Vector3, radius: number) => {
     const area = level === 2 ? LEVEL_TWO_PLAY_AREA : PLAY_AREA;
     if (point.x < area.minX + 30 || point.x > area.maxX - 30 || point.y < area.minY + 30 || point.y > area.maxY - 30 || point.z < area.minZ + 30 || point.z > area.maxZ - 30) return false;
@@ -775,6 +781,7 @@ function update() {
 
   if (arrivalControlLocked) player.pauseForPresentation(delta);
   else player.update(delta, inputController.state);
+  if (level === 2) capitalMotion.update(delta);
   powerups.update({ delta, level, wave: activeWave, enabled: gameStarted && !player.isDestroyed() && !levelLoading && !levelTransition && !isWavePresentation(), previousPosition: prevPlayerPos });
   if (player.turboActive && powerups.turbo.remaining <= 0) player.setTurboActive(false);
   updateTurboHud();
@@ -838,7 +845,6 @@ function update() {
   starfield.update(delta, playerDrift);
   if (level === 2 && battleTracers.group.visible) battleTracers.update(elapsed);
   if (level === 2) deathStarCharge?.update(elapsed);
-  if (level === 2) capitalMotion.update(delta);
   if (level === 2 && backgroundBattle) {
     backgroundBattle.update(elapsed, delta);
     if (gameStarted && !player.isDestroyed() && !arrivalControlLocked) backgroundBattle.hitPlayerBullets(player.bullets, delta);
@@ -1858,7 +1864,10 @@ function loadExtraRebelShips(): void {
           models.set(ship.path, model);
         }
         const { group, bow } = createRebelCapitalShip(model, ship);
-        const state = { ...ship, position: group.position, orientation: group.quaternion, surfaceMeshes: [group] };
+        group.updateMatrixWorld(true);
+        const bounds = new THREE.Box3().setFromObject(group);
+        const state = { ...ship, id: ship.key, position: group.position, orientation: group.quaternion,
+          pickupHeight: Math.max(80, bounds.max.y - group.position.y + 80), surfaceMeshes: [group] };
         extraRebelShipStates.set(ship.key, state);
         capitalMotion.register({ id: ship.key, position: state.position, quaternion: state.orientation,
           forward: bow.clone().applyQuaternion(state.orientation), onUpdate: () => {} });

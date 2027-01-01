@@ -32,7 +32,7 @@ function makePickup(kind) {
 }
 
 /** Fixed-size pickup pool and one stored turbo charge, independent of combat. */
-export function createPowerups({ scene, player, random = Math.random, isSafe = () => true, onShield = () => false, onTurboReady = () => {}, torpedoes = null, onMissilesReady = () => {} }) {
+export function createPowerups({ scene, player, random = Math.random, isSafe = () => true, onShield = () => false, onTurboReady = () => {}, torpedoes = null, onMissilesReady = () => {}, getRebelShips = null }) {
   const group = new THREE.Group(); group.name = 'powerups'; group.visible = false; scene.add(group);
   const items = ['shield', 'turbo', 'missiles'].map((kind, index) => {
     const node = makePickup(kind); group.add(node);
@@ -41,7 +41,7 @@ export function createPowerups({ scene, player, random = Math.random, isSafe = (
   let modelLoading = null;
   function loadModels(loader, assetPath) {
     if (modelLoading) return modelLoading;
-    modelLoading = Promise.all(items.map(async item => {
+    modelLoading = Promise.all(items.filter(item => !item.shipId).map(async item => {
       try {
         const gltf = await loader.loadAsync(`${assetPath}/${item.kind === 'turbo' ? 'boost' : item.kind}.glb`);
         const model = gltf.scene;
@@ -49,6 +49,11 @@ export function createPowerups({ scene, player, random = Math.random, isSafe = (
         model.scale.setScalar(8);
         item.group.add(model);
         item.group.getObjectByName('pickup-fallback').visible = false;
+        for (const copy of items) {
+          if (!copy.shipId || copy.kind !== item.kind) continue;
+          copy.group.add(model.clone(true));
+          copy.group.getObjectByName('pickup-fallback').visible = false;
+        }
         // The GLB hover clips translate the beacon; keep its position fixed.
         return { kind: item.kind, loaded: true };
       } catch (error) {
@@ -61,12 +66,24 @@ export function createPowerups({ scene, player, random = Math.random, isSafe = (
   // P-07 can attach { getCount(), setCount(count) } when its ammunition system exists.
   function setTorpedoProvider(provider) { torpedoes = provider; }
   const turbo = { ready: true, remaining: 0 };
-  const forward = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), candidate = new THREE.Vector3();
+  const forward = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), candidate = new THREE.Vector3(), localOffset = new THREE.Vector3();
   const segment = new THREE.Line3(), closest = new THREE.Vector3();
   let rewardWave = null;
   function reset() {
     turbo.ready = true; turbo.remaining = 0; rewardWave = null; group.visible = false;
-    items.forEach((item, index) => { item.active = false; item.group.visible = false; item.group.rotation.set(0, 0, 0); item.age = 0; item.timer = [4, 12, 22][index]; item.hasSpawned = false; });
+    items.forEach((item, index) => { item.active = false; item.group.visible = false; item.group.rotation.set(0, 0, 0); item.age = 0; item.timer = [4, 12, 22][index % 3]; item.hasSpawned = false; item.waveKey = null; });
+  }
+  function syncRebelSupplies() {
+    const ships = getRebelShips() || [];
+    const byId = new Map(ships.map(ship => [ship.id, ship]));
+    for (const ship of ships) {
+      if (items.some(item => item.shipId === ship.id)) continue;
+      for (const original of items.filter(item => !item.shipId)) {
+        const node = original.group.clone(true); node.visible = false; node.rotation.set(0, 0, 0); group.add(node);
+        items.push({ kind: original.kind, group: node, position: node.position, shipId: ship.id, active: false, age: 0, waveKey: null });
+      }
+    }
+    return byId;
   }
   function spawn(item) {
     forward.set(0, 0, -1).applyQuaternion(player.quaternion);
@@ -96,24 +113,37 @@ export function createPowerups({ scene, player, random = Math.random, isSafe = (
     if (waveKey && waveKey !== rewardWave) {
       rewardWave = waveKey;
       turbo.ready = true;
-      for (const item of items) {
+      for (const item of items.filter(item => !item.shipId)) {
         item.active = false; item.group.visible = false; item.age = 0; item.timer = 0;
       }
     }
     if (!available) return;
     segment.set(previousPosition, player.position);
     const stationary = previousPosition.distanceToSquared(player.position) < 1e-10;
+    const anchored = level === 2 && !!getRebelShips;
+    const ships = anchored ? syncRebelSupplies() : new Map();
     for (const item of items) {
+      if (anchored !== !!item.shipId) { item.active = false; item.group.visible = false; continue; }
+      if (item.shipId) {
+        const ship = ships.get(item.shipId);
+        if (!ship) { item.group.visible = false; continue; }
+        const side = item.kind === 'shield' ? -1 : item.kind === 'turbo' ? 1 : 0;
+        localOffset.set(side * 55, 0, 0).applyQuaternion(ship.orientation);
+        item.position.copy(ship.position).add(localOffset); item.position.y += ship.pickupHeight;
+        if (item.waveKey !== waveKey) { item.waveKey = waveKey; item.active = true; item.age = 0; }
+        item.group.visible = item.active;
+      }
       if (item.kind === 'missiles' && (level !== 2 || !torpedoes)) {
         if (item.active) deactivate(item);
         continue;
       }
       if (!item.active) {
+        if (item.shipId) continue;
         item.timer -= dt; if (item.timer <= 0) spawn(item);
         continue;
       }
       item.age += dt; item.group.rotation.y += dt * 1.4;
-      if (item.age >= 80) { deactivate(item); continue; }
+      if (!item.shipId && item.age >= 80) { deactivate(item); continue; }
       if (stationary) closest.copy(player.position); else segment.closestPointToPoint(item.position, true, closest);
       if (closest.distanceToSquared(item.position) > 18 * 18) continue;
       if (item.kind === 'shield') { if (!onShield()) continue; }
