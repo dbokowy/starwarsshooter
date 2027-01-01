@@ -92,6 +92,7 @@ export function createCapitalDefense({ scene, getImperials, getRebels, getFighte
     for(const {ship,faction} of sources){
       const target=pickTarget(ship,faction,fighters);if(!target){states.delete(ship);continue;}
       let state=states.get(ship);if(!state){state={wait:ship.kind==='station'?stationInterval(stationWave):2+random()*3};states.set(ship,state);}
+      if(pending.some(volley=>volley.source===ship))continue;
       state.wait-=dt;if(state.wait>0)continue;
       dir.subVectors(target.root.position,ship.position).normalize();right.crossVectors(dir,up);if(right.lengthSq()<1e-8)right.set(1,0,0);else right.normalize();vertical.crossVectors(dir,right).normalize();
       const miss=(random()<.12 ? 2+random()*10 : 55+random()*120)*getAimMultiplier(), angle=random()*Math.PI*2;

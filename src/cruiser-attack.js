@@ -87,7 +87,8 @@ export function createCruiserAttack({ scene, player, getDestroyer, getAsteroids,
         pending.next++;if(pending.next>=6)pending=null;else pending.wait=pending.next%2?.32:1.15;
       }else pending.wait=.1;
     }}
-    countdown-=dt;if(!pending&&!shots.some(s=>s.active)&&countdown<=0){if(!fire())countdown=2}
+    if(!pending)countdown-=dt;
+    if(!pending&&!shots.some(s=>s.active)&&countdown<=0){if(!fire())countdown=2}
     let warn=false,hitPlayer=false;const hitAllies=new Set();
     for(const s of shots){
       if(!s.active)continue;s.node.visible=true;from.copy(s.position);end.copy(from).addScaledVector(s.direction,speed*dt);

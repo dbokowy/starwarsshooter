@@ -113,6 +113,19 @@ test('pending station salvos pause during presentations and are cancelled below 
   assert.equal(q.volleys.length,1);
 });
 
+test('capital defenses wait after the last salvo before repeating a barrage', () => {
+  for(const source of ['cruiser','station']){
+    const q=setup();if(source==='station'){q.setImperials([]);q.setStation({position:new THREE.Vector3(-5000,0,0),radius:4000,kind:'station'});}
+    const times=[];
+    for(let i=0;i<1600&&times.length<7;i++){
+      const before=q.volleys.length;q.defense.update(.05,{enabled:true,stationWave:3});
+      if(q.volleys.length>before)times.push(i*.05);
+    }
+    assert.ok(times.length>=7, `${source} repeats the barrage`);
+    assert.ok(times[6]-times[5]>=20.9, `${source} waits 21 seconds after the last salvo`);
+  }
+});
+
 test('imperial cruiser can engage an allied wingman even when the player is out of range', () => {
   const q = setup(), wingman = fighter(500, 'rebel');
   q.player.root.position.x = 5000;

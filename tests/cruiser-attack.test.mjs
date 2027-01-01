@@ -55,6 +55,13 @@ test('a pending cruiser barrage pauses during presentation and is cancelled when
   assert.equal(events.length,1,'no delayed salvos survive reset');
 });
 
+test('the first-level cruiser waits after the last salvo before starting another barrage', () => {
+  const f=setup(),events=[];f.attack.onVolley=event=>events.push(event);
+  for(let i=0;i<1600&&events.length<7;i++)f.attack.update(.05,{enabled:true});
+  assert.ok(events.length>=7, 'the barrage repeats');
+  assert.ok(events[6].time-events[5].time>=20.9, 'the 21-second cooldown starts after the last salvo');
+});
+
 test('cruiser shots are sparse, originate on its hull, and travel without homing', () => {
   const f = setup();
   for(let i=0;i<150;i++) f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position});
