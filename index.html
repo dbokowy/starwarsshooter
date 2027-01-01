@@ -121,6 +121,7 @@
     </div>
   </div>
   <div id="fullscreen-button-wrapper">
+    <button id="campaign-open-hud" class="lexicon-open" aria-label="Projektowanie fal (K)" title="Projektowanie fal (K)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h11M4 10h8M4 15h7M17 7v7m-3.5-3.5h7M15 19h6"/></svg></button>
     <button id="lexicon-open" class="lexicon-open" aria-label="Leksykon gry" title="Leksykon gry"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2.6-2-5.8-2.4-9-1.6v13.4c3.2-.8 6.4-.4 9 1.6 2.6-2 5.8-2.4 9-1.6V4.9c-3.2-.8-6.4-.4-9 1.6Zm0 0v13.4M5.8 8.3c1.4-.2 2.7 0 3.8.6M14.4 8.9c1.1-.6 2.4-.8 3.8-.6"/></svg></button>
     <button id="settings-open" class="settings-open" aria-label="Ustawienia (Escape)" title="Ustawienia (Escape)">&#9881;</button>
     <button id="fullscreen-btn" class="icon-btn fullscreen-btn icon-fullscreen" aria-label="W&#322;&#261;cz pe&#322;ny ekran" aria-pressed="false" title="W&#322;&#261;cz pe&#322;ny ekran">
@@ -130,6 +131,7 @@
   <div id="debug-toggles" role="region" aria-label="Panel debugowania">
     <div class="debug-heading"><strong>DEBUG</strong><span>Ukryj: T</span></div>
     <div class="debug-group" aria-label="Ogolne">
+    <button id="campaign-editor-open" class="toggle-btn" type="button">Projektowanie fal (K)</button>
     <button id="toggle-immortal" class="toggle-btn">Niesmiertelnosc: OFF</button>
     <button id="toggle-free-flight" class="toggle-btn" aria-pressed="false">Swobodny lot: OFF</button>
     <button id="toggle-enemy-fire" class="toggle-btn">Ogien Wrogow: ON</button>
@@ -194,9 +196,50 @@
       <button id="controls-close">Zaczynam</button>
     </div>
   </div>
+  <div id="campaign-editor" class="settings-overlay" role="dialog" aria-modal="true" aria-labelledby="campaign-title" hidden>
+    <div class="settings-card campaign-card">
+      <header class="settings-header"><div><span class="settings-kicker">POKŁADOWY PANEL</span><h2 id="campaign-title">Projektowanie fal</h2><p>Zmiany dotyczą następnej uruchomionej fali. Czas już zaplanowanego nadlotu nie zmieni się.</p></div><button id="campaign-close" class="settings-close" type="button" aria-label="Zamknij bez zapisu">&times;</button></header>
+      <div class="campaign-content">
+        <aside class="campaign-sidebar">
+          <label for="campaign-map">Mapa</label><select id="campaign-map"><option value="1">1 · Pole asteroid</option><option value="2">2 · Gwiazda Śmierci</option></select>
+          <label for="campaign-map-name">Nazwa mapy</label><input id="campaign-map-name" maxlength="60">
+          <div class="campaign-list-head"><strong>Fale</strong><span id="campaign-count"></span></div>
+          <div id="campaign-wave-list" class="campaign-wave-list"></div>
+          <div class="campaign-list-actions"><button id="campaign-add" type="button">+ Dodaj falę</button><button id="campaign-remove" type="button">Usuń falę</button></div>
+        </aside>
+        <section class="campaign-detail" aria-labelledby="campaign-wave-title">
+          <h3 id="campaign-wave-title">Fala 1</h3><p class="settings-hint">Łącznie od 1 do 9 przeciwników; prom i TIE Advanced nie dodają ukrytej eskorty.</p>
+          <div class="campaign-fields">
+            <label>Myśliwce TIE <input data-wave-field="fighters" type="number" min="0" max="9"></label>
+            <label>Interceptory <input data-wave-field="interceptors" type="number" min="0" max="9"></label>
+            <label>TIE Advanced <input data-wave-field="advanced" type="number" min="0" max="9"></label>
+            <label>PROM Lambda <input data-wave-field="shuttles" type="number" min="0" max="9"></label>
+            <label>Skrzydłowi <input data-wave-field="wingmen" type="number" min="0" max="2"></label>
+            <label>Odstęp przed falą (s) <input data-wave-field="delaySeconds" type="number" min="3" max="60"></label>
+          </div>
+          <div class="campaign-checks">
+            <label><input data-wave-field="enemyFire" type="checkbox"> Wrogowie strzelają</label>
+            <label><input data-wave-field="barrage" type="checkbox"> Ostrzał krążownika / Gwiazdy</label>
+            <label><input data-wave-field="capitalDefense" type="checkbox"> Obrona pobliskich okrętów (mapa 2)</label>
+            <label><input data-wave-field="pickups" type="checkbox"> Bonusy regenerujące</label>
+            <label><input data-wave-field="torpedoes" type="checkbox"> Dostępne torpedy P-07</label>
+            <label><input data-wave-field="heal" type="checkbox"> Napraw gracza przed falą</label>
+          </div>
+          <p class="settings-hint">Na mapie 1 używany jest TIE Fighter, na mapie 2 TIE/ln. Limit formacji chroni czytelność i płynność.</p>
+        </section>
+      </div>
+      <footer class="campaign-footer"><output id="campaign-status" role="status" aria-live="polite"></output><div class="campaign-buttons"><button id="campaign-defaults" type="button">Domyślne</button><button id="campaign-import" type="button">Import JSON</button><input id="campaign-file" type="file" accept="application/json,.json" hidden><button id="campaign-export" type="button">Eksport JSON</button><button id="campaign-save" type="button">Zapisz</button></div></footer>
+    </div>
+  </div>
   <div id="result-modal" class="hidden">
     <div class="controls-card">
       <h2 id="result-message"></h2>
+      <section id="score-panel" class="score-panel" aria-label="Statystyki i ranking">
+        <div id="score-summary" class="score-summary"></div>
+        <form id="score-form" class="score-form"><label for="score-name">Imię (opcjonalnie)</label><div><input id="score-name" maxlength="30" autocomplete="nickname" placeholder="Twoje imię"><button type="submit">Zapisz wynik</button></div></form>
+        <output id="score-status" role="status" aria-live="polite"></output>
+        <details><summary>Najlepsze wyniki na tym urządzeniu</summary><p>Za mapę: 5000 pkt, falę: 250, własne zestrzelenie: 100, każdy procent celności: 10. Utrata życia: −500; zwycięstwo: +1000.</p><ol id="score-list"></ol><button id="score-export" type="button">Eksportuj ranking JSON</button></details>
+      </section>
       <div id="death-star-credit" class="death-star-credit"><details open><summary>Autorzy modeli i licencje</summary><div class="credit-content">Model: <a href="https://sketchfab.com/3d-models/death-star-star-wars-3d5f01485e9e4e8b9d995d7764341afe" target="_blank" rel="noopener noreferrer">SebastianSosnowski</a> / <a href="https://creativecommons.org/licenses/by-nc-nd/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-ND 4.0</a><span id="level-two-destroyer-credit" hidden> | Niszczyciel: <a href="https://sketchfab.com/3d-models/low-poly-imperial-star-destroyer-224ad417d1e246019fe35966a72e5125" target="_blank" rel="noopener noreferrer">Digital Sock</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="level-two-alternate-credit" hidden> | Niszczyciel z pierwszej planszy: <a href="https://sketchfab.com/3d-models/destructor-pesado-imperial-isd-1-9f33995184d44b23a9e954482d277b40" target="_blank" rel="noopener noreferrer">doclusifer2</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="battle-credit" hidden> | Fregata: <a href="https://sketchfab.com/3d-models/assault-frigate-model-3602f36759714da29d3a21d760aeaabc" target="_blank" rel="noopener noreferrer">flannelandfilm</a>; X-wing: <a href="https://sketchfab.com/3d-models/x-wing-starfighter-t-65c-a2-2397144aa2314e8fb03bf131d8f56af4" target="_blank" rel="noopener noreferrer">Alana G</a>; TIE/ln: <a href="https://sketchfab.com/3d-models/star-wars-tieln-fighter-79d9403f15334c129ea5454daffe6b5c" target="_blank" rel="noopener noreferrer">Daniel</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span><span id="venator-credit" hidden> | Venator: <a href="https://sketchfab.com/3d-models/venator-class-star-destroyer-5c2d88be90384395a2b4c23c7203e7d6" target="_blank" rel="noopener noreferrer">A308 Digital</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></span> | Mglawica: <a href="https://sketchfab.com/3d-models/space-nebula-hdri-panorama-360-skydome-255203215c394bdb947c718b46515120" target="_blank" rel="noopener noreferrer">Aliaksandr.melas</a> / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> (zmieniono sposob wyswietlania w grze) | Prom Lambda: <a href="https://sketchfab.com/3d-models/imperial-lambda-class-shuttle-ecd88edc4e5f42cc977c265316ed7015" target="_blank" rel="noopener noreferrer">StarWars-Universe</a> / <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a> (skala i o?wietlenie w grze)<span id="a-wing-credit" hidden> | A-wing: <a href="https://sketchfab.com/3d-models/a-wing-b13126de57c44f5388e80b411f47078e" target="_blank" rel="noopener noreferrer">StarWars-Universe / Andr&eacute; M&uuml;ller</a> / <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></span></div></details></div>
       <div class="inline-buttons result-buttons">
         <button id="result-retry" class="mobile-btn primary result-retry-btn">Zagraj ponownie</button>

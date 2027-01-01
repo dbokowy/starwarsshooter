@@ -1,0 +1,11 @@
+# Fale i ranking
+
+Panel pod klawiszem K pozwala zmieniać obie istniejące mapy oraz skład i zasady każdej fali. Zmiany zaczynają obowiązywać przy uruchomieniu kolejnej fali. Formacja ma limit dziewięciu przeciwników, a mapa od jednej do dwunastu fal. „Domyślne” przywraca pierwotny projekt; przyciski importu i eksportu umożliwiają przenoszenie projektu jako JSON.
+
+Konfiguracja `waves.json` i wyniki `ranking.json` są zapisywane lokalnie w pamięci przeglądarki, a tam, gdzie jest dostępny, także w prywatnym systemie plików przeglądarki (OPFS). Ten system przechowuje pliki na dysku, lecz nie jako zwykłe pliki w folderze wybranym przez użytkownika. Dane są przypisane do przeglądarki i adresu gry, w tym portu, i mogą zniknąć po wyczyszczeniu danych witryny. Eksport JSON służy do wykonania zwykłej kopii; projekt fal można ponownie zaimportować. Ranking nie jest wysyłany na serwer. [Dokumentacja OPFS](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system).
+
+Zapis wyniku wymaga podania imienia i naciśnięcia przycisku. Punkty to 5000 za ukończoną mapę, 250 za falę, 100 za zestrzelenie przez gracza, 10 za każdy procent celności działek po zaokrągleniu, minus 500 za utracone życie i 1000 za zwycięstwo, nie mniej niż zero. Celność jest liczona dla pocisków działek gracza, nie torped. Ranking zawiera do 20 wyników i może obejmować różne poziomy trudności, własne projekty fal oraz rozgrywki z użyciem debugowania; nie jest odporny na manipulację.
+
+## Wspólny ranking po publikacji
+
+Statyczny hosting, taki jak [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages), nie udostępnia zapisu aplikacji na serwerze. Wspólny ranking wymagałby osobnej usługi HTTPS z API i bazą danych. Serwer powinien walidować dane, ograniczać liczbę żądań, ograniczać długość imion i definiować zasady usuwania danych; edycja wspólnego projektu fal powinna wymagać uprawnień administratora. Sama walidacja wyniku wysłanego z przeglądarki nie zapobiegnie oszustwom: wiarygodniejsza rywalizacja wymagałaby weryfikowalnej powtórki albo rozgrywki kontrolowanej przez serwer. Zob. [OWASP REST Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html). Obecna implementacja nie uruchamia takiej usługi ani nie przesyła wyników.

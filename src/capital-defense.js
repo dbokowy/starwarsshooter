@@ -77,14 +77,14 @@ export function createCapitalDefense({ scene, getImperials, getRebels, getFighte
     const bb=2*relative.dot(relativeMove),disc=bb*bb-4*aa*c;if(disc<0)return Infinity;
     const t=(-bb-Math.sqrt(disc))/(2*aa);return t>=0&&t<=1?t:Infinity;
   }
-  function update(delta,{enabled=true,paused=false,imperialEnabled=true,stationWave=0}={}) {
+  function update(delta,{enabled=true,paused=false,imperialEnabled=true,stationWave=0,stationEnabled=null}={}) {
     if(!enabled){if(shots.some(s=>s.active)||states.size||pending.length)reset();else setWarning(false);return;}
     if(paused){group.visible=false;setWarning(false);return;}
     const dt=Math.min(Math.max(Number.isFinite(delta)?delta:0,0),.1), fighters=getFighters();
-    const station=imperialEnabled && stationWave>=3 ? getStation() : null;
+    const station=(stationEnabled ?? (imperialEnabled && stationWave>=3)) ? getStation() : null;
     const sources=[...(imperialEnabled ? getImperials() : []).map(ship=>({ship,faction:'imperial'})),...getRebels().map(ship=>({ship,faction:'rebel'})),...(station?[{ship:station,faction:'imperial'}]:[])];
     for(const source of states.keys())if(source.kind==='station' && source!==station)states.delete(source);
-    for(let i=pending.length-1;i>=0;i--){const volley=pending[i];if((!imperialEnabled && volley.faction==='imperial') || (volley.source.kind==='station' && volley.source!==station)){pending.splice(i,1);continue;}volley.wait-=dt;if(volley.wait<=0){
+    for(let i=pending.length-1;i>=0;i--){const volley=pending[i];if((!imperialEnabled && volley.faction==='imperial' && volley.source.kind!=='station') || (volley.source.kind==='station' && volley.source!==station)){pending.splice(i,1);continue;}volley.wait-=dt;if(volley.wait<=0){
       if(pair(volley.source,volley.point,volley.faction,volley.next%2)===2){
         volley.next++;if(volley.next>=6)pending.splice(i,1);else volley.wait=volley.next%2?.32:1.15;
       }else volley.wait=.1;
@@ -102,7 +102,7 @@ export function createCapitalDefense({ scene, getImperials, getRebels, getFighte
     hitThisFrame.clear(); let warn=false;
     for(const shot of shots){
       if(!shot.active)continue;from.copy(shot.position);to.copy(from).addScaledVector(shot.direction,speed*dt);
-      if((!imperialEnabled && shot.faction==='imperial') || (shot.source==='station' && !station)){shot.active=false;shot.node.visible=false;continue;}
+      if((!imperialEnabled && shot.faction==='imperial' && shot.source!=='station') || (shot.source==='station' && !station)){shot.active=false;shot.node.visible=false;continue;}
       let hit=null,best=Infinity;
       for(const craft of fighters){if(hitThisFrame.has(craft.root))continue;const old=previous.get(craft.root)??craft.root.position;
         const t=intersection(from,to,old,craft.root.position,(craft.radius??8)+radius);if(t<best){best=t;hit=craft;}}

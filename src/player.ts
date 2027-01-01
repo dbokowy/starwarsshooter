@@ -22,6 +22,7 @@ export type PlayerState = {
 };
 
 export class PlayerController {
+  onProjectileFired: () => void = () => {};
   readonly root: THREE.Object3D = new THREE.Object3D();
   model?: THREE.Object3D;
   currentSpeed: number;
@@ -338,6 +339,7 @@ export class PlayerController {
       const velocity = new THREE.Vector3(0, 0, -1).applyQuaternion(this.root.quaternion).multiplyScalar(320);
 
       this.bullets.push({ mesh: laser, velocity, life: 2 });
+      this.onProjectileFired();
       this.scene.add(laser);
 
       if (this.fireBuffer) {

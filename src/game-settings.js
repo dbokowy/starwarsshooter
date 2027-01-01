@@ -9,7 +9,7 @@ export const DEFAULT_BINDINGS = {
   rollLeft:['KeyQ'], rollRight:['KeyE'], shoot:[], turbo:['KeyF'], torpedo:['Space']
 };
 const storageKey='starwarsshooter.settings.v1';
-const reserved = new Set(['Escape','KeyT','Tab','F11']);
+const reserved = new Set(['Escape','KeyT','KeyK','Tab','F11']);
 const validCode = code => typeof code==='string' && /^(Key[A-Z]|Digit[0-9]|Arrow(?:Up|Down|Left|Right)|Space|ShiftLeft|ShiftRight|ControlLeft|ControlRight|AltLeft|AltRight|Numpad[0-9])$/.test(code) && !reserved.has(code);
 const clamp = (value, fallback, min, max) => typeof value==='number' && Number.isFinite(value) ? Math.min(max,Math.max(min,value)) : fallback;
 export function normalizeSettings(input={}) {

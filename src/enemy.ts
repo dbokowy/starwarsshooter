@@ -103,6 +103,7 @@ function uprightShuttleOrientation(direction: THREE.Vector3): THREE.Quaternion {
 }
 
 export class EnemySquadron {
+  onPlayerLaserHit: (destroyed: boolean) => void = () => {};
   private readonly enemies: EnemyShip[] = [];
   private readonly clearSkyMaterials = new Map<THREE.Material, THREE.Material>();
   private readonly bullets: Bullet[] = [];
@@ -247,9 +248,10 @@ export class EnemySquadron {
     approachFromFront: boolean = false,
     stationApproach?: StationApproach,
     includeShuttle = false,
-    resetVersion: number = this.resetVersion
+    resetVersion: number = this.resetVersion,
+    configuredTypes?: EnemyType[]
   ): Promise<boolean> {
-    const spawnTypes = this.buildSpawnList(count, interceptors, includeAlpha, fighterType, includeShuttle);
+    const spawnTypes = configuredTypes ?? this.buildSpawnList(count, interceptors, includeAlpha, fighterType, includeShuttle);
     await this.ensurePrefabs(spawnTypes);
     if (resetVersion !== this.resetVersion) return false;
     this.waveFireHoldUntil = performance.now() + 5000; // 5s grace after wave begins
@@ -419,7 +421,8 @@ export class EnemySquadron {
     fighterType: EnemyType.Fighter | EnemyType.Patrol = EnemyType.Fighter,
     approachFromFront: boolean = false,
     stationApproach?: StationApproach,
-    includeShuttle = false
+    includeShuttle = false,
+    configuredTypes?: EnemyType[]
   ): Promise<boolean> {
     const resetVersion = ++this.resetVersion;
     this.combatTrails?.reset();
@@ -438,7 +441,7 @@ export class EnemySquadron {
     }
     this.bullets.length = 0;
     this.active = false;
-    return this.init(count, player, formationOrigin, interceptors, includeAlpha, fighterType, approachFromFront, stationApproach, includeShuttle, resetVersion);
+    return this.init(count, player, formationOrigin, interceptors, includeAlpha, fighterType, approachFromFront, stationApproach, includeShuttle, resetVersion, configuredTypes);
   }
 
   private playArrivalSound(enemy: EnemyShip): void {
@@ -960,7 +963,8 @@ export class EnemySquadron {
         if (distSq <= hitRadiusSq) {
           this.scene.remove(bullet.mesh);
           player.bullets.splice(j, 1);
-          this.damageEnemy(i, onEnemyDestroyed, bullet.mesh.position);
+          this.damageEnemy(i, type => { this.onPlayerLaserHit(true); onEnemyDestroyed(type); }, bullet.mesh.position);
+          if (this.enemies.includes(enemy)) this.onPlayerLaserHit(false);
           break;
         }
       }

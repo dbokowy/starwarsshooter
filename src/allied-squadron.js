@@ -191,8 +191,8 @@ export function createAlliedSquadron({ scene, player, model, getTargets, hitTarg
     return true;
   }
 
-  function setEncounter(level, wave) {
-    const count = allyCountForEncounter(level, wave);
+  function setEncounter(level, wave, configuredCount = null) {
+    const count = configuredCount ?? allyCountForEncounter(level, wave);
     const previousCount = deployedCount;
     if (!count || !previousCount) { historyHead = 0; historyCount = 0; historyTime = 0; lastHistoryTime = -Infinity; playerSpeed = 0; playerVelocity.set(0, 0, 0); }
     for (const shot of shots) { shot.target = null; shot.mesh.visible = false; }

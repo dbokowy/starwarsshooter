@@ -12,9 +12,9 @@ test('both maps begin with the flight camera and schedule their first wave witho
     assert.doesNotMatch(section,/beginLevelIntro\(/);
     assert.match(section,/resetFlightView\(/);
     assert.match(section,/queueFirstWave\(\)/);
-    assert.match(section,/FIRST_WAVE_DELAY_MS/);
+    assert.match(section,/delaySeconds\s*\*\s*1000/);
   }
-  assert.match(second,/alliedSquadron\?\.setEncounter\(2,\s*1\)/);
+  assert.match(second,/alliedSquadron\?\.setEncounter\(2,\s*1,\s*configuredWave/);
   assert.match(first,/planet\?\.getWorldPosition\(new THREE\.Vector3\(\)\)/, 'the first map targets the actual planet');
   assert.match(first,/firstLevelStartQuaternion\(player\.root\.position,\s*planetTarget\)/);
 });

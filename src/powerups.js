@@ -32,7 +32,7 @@ function makePickup(kind) {
 }
 
 /** Fixed-size pickup pool and one stored turbo charge, independent of combat. */
-export function createPowerups({ scene, player, random = Math.random, isSafe = () => true, onShield = () => false, onTurboReady = () => {}, torpedoes = null, onMissilesReady = () => {}, getSupplyAnchors = null, getRebelShips = null, getFirstLevelSpawn = null }) {
+export function createPowerups({ scene, player, random = Math.random, isSafe = () => true, onShield = () => false, onTurboReady = () => {}, torpedoes = null, onMissilesReady = () => {}, getSupplyAnchors = null, getRebelShips = null, getFirstLevelSpawn = null, isAvailable = powerupsAvailable, isMissilesAvailable = level => level === 2 }) {
   const group = new THREE.Group(); group.name = 'powerups'; group.visible = false; scene.add(group);
   const items = ['shield', 'turbo', 'missiles'].map((kind, index) => {
     const node = makePickup(kind); group.add(node);
@@ -105,7 +105,7 @@ export function createPowerups({ scene, player, random = Math.random, isSafe = (
     item.active = false; item.group.visible = false; item.timer = 35 + random() * 20;
   }
   function update({ delta, level, wave, enabled, previousPosition = player.position }) {
-    const available = !!enabled && powerupsAvailable(level, wave);
+    const available = !!enabled && isAvailable(level, wave);
     group.visible = available;
     if (!enabled) return;
     const elapsed = Math.max(Number.isFinite(delta) ? delta : 0, 0);
@@ -138,7 +138,7 @@ export function createPowerups({ scene, player, random = Math.random, isSafe = (
         if (item.waveKey !== waveKey) { item.waveKey = waveKey; item.active = true; item.age = 0; }
         item.group.visible = item.active;
       }
-      if (item.kind === 'missiles' && (level !== 2 || !torpedoes)) {
+      if (item.kind === 'missiles' && (!isMissilesAvailable(level, wave) || !torpedoes)) {
         if (item.active) deactivate(item);
         continue;
       }

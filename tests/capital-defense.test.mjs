@@ -18,6 +18,15 @@ function setup({ random = () => .5, obstacle = () => null } = {}) {
   return { defense, imperial, rebel, player, foe, hits, volleys, warnings, setImperials:v=>imperials=v, setRebels:v=>rebels=v, setFighters:v=>fighters=v, setStation:v=>station=v };
 }
 
+test('configured station fire works independently of nearby imperial cruiser defense', () => {
+  const q = setup(); q.setImperials([]); q.setStation({position:new THREE.Vector3(-5000,0,0),radius:4000,kind:'station'});
+  for (let i=0;i<600;i++) q.defense.update(.1,{enabled:true,stationWave:1,imperialEnabled:false,stationEnabled:true});
+  assert.ok(q.volleys.some(v => v.source === 'station'));
+  const count = q.volleys.length;
+  for (let i=0;i<300;i++) q.defense.update(.1,{enabled:true,stationWave:5,imperialEnabled:true,stationEnabled:false});
+  assert.equal(q.volleys.length, count);
+});
+
 test('Death Star attacks start in wave three and later waves increase frequency', () => {
   const simulate = wave => {
     const q=setup();q.setImperials([]);q.setStation({position:new THREE.Vector3(-5000,0,0),radius:4000,kind:'station'});
