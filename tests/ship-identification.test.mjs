@@ -38,8 +38,8 @@ test('enemy bars identify hull and shield separately without a circular marker',
     await squad.reset(0, player, undefined, 0, true); squad.setActive(true);
     const enemy = squad.enemies[0];
     assert.ok(!enemy.root.getObjectByName('enemy-faction-outline'));
-    assert.ok(enemy.healthBar.group.getObjectByName('status-mark-K'));
-    assert.ok(enemy.shieldBar.group.getObjectByName('status-mark-T'));
+    assert.ok(!enemy.healthBar.group.getObjectByName('status-mark-K'), 'hull bar has no letter');
+    assert.ok(!enemy.shieldBar.group.getObjectByName('status-mark-T'), 'shield bar has no letter');
     assert.ok(enemy.healthBar.fill.material.color.r > enemy.healthBar.fill.material.color.b);
     assert.ok(enemy.shieldBar.fill.material.color.r > enemy.shieldBar.fill.material.color.b);
     const originalHealth = enemy.health;

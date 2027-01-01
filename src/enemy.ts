@@ -13,7 +13,6 @@ import { createEnemyDamageSmoke } from './enemy-damage-smoke.js';
 import { createEngineMalfunction } from './player-engine-malfunction.js';
 import { createEnemyImpact } from './combat-feedback.js';
 import { applyAimSpread } from './enemy-aim.js';
-import { createStatusMark } from './ship-identification.js';
 import { batchStaticEnemyMeshes } from './enemy-batching.js';
 
 type EnemyShip = {
@@ -1067,7 +1066,6 @@ export class EnemySquadron {
 
     barGroup.add(bg);
     barGroup.add(fill);
-    const mark = createStatusMark('K', 'enemy'); mark.position.x = -this.healthBarWidth / 2 - 1.1; barGroup.add(mark);
     barGroup.position.set(0, radius * 0.8 + 4.4, 0);
     barGroup.renderOrder = 10;
 
@@ -1089,7 +1087,6 @@ export class EnemySquadron {
 
     barGroup.add(bg);
     barGroup.add(fill);
-    const mark = createStatusMark('T', 'shield'); mark.position.x = -this.healthBarWidth / 2 - 1.1; barGroup.add(mark);
     barGroup.position.set(0, radius * 0.8 + 5.8, 0);
     barGroup.renderOrder = 11;
 
