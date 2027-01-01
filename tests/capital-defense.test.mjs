@@ -55,9 +55,9 @@ test('Death Star aims at both player and wingmen from its surface and clears sho
   const wingman=fighter(1200,'rebel');wingman.kind='ally';q.setStation(station);q.setImperials([]);q.setFighters([q.player,wingman]);
   for(let i=0;i<500;i++)q.defense.update(.1,{enabled:true,stationWave:3});
   const firstPairs=q.volleys.filter(v=>v.source==='station'&&v.salvo===0);
-  assert.ok(firstPairs.length>=2);
+  assert.ok(firstPairs.length>=4);
   assert.ok(firstPairs[0].target.distanceTo(q.player.root.position)<200);
-  assert.ok(firstPairs[1].target.distanceTo(wingman.root.position)<200);
+  assert.ok(firstPairs[3].target.distanceTo(wingman.root.position)<200);
   for(const volley of firstPairs)assert.ok(Math.abs(volley.position.distanceTo(station.position)-station.radius)<1e-6,'muzzle is on the station surface');
   for(let i=0;i<300&&!q.defense.shots.some(s=>s.active&&s.source==='station');i++)q.defense.update(.1,{enabled:true,stationWave:3});
   assert.ok(q.defense.shots.some(s=>s.active&&s.source==='station'));
@@ -84,6 +84,33 @@ test('nearby hostile cruisers fire two consecutive pairs and distant ones do not
   for(let i=0;i<70;i++)q.defense.update(.1,{enabled:true});
   assert.ok(q.volleys.length>=2); assert.equal(q.volleys[0].shots,2); assert.equal(q.volleys[1].shots,2);
   assert.equal(q.volleys[0].faction,'imperial'); assert.equal(q.volleys[0].salvo,0); assert.equal(q.volleys[1].salvo,1);
+});
+
+test('cruisers and the Death Star fire three separated two-salvo series', () => {
+  for (const source of ['cruiser','station']) {
+    const q=setup();
+    if(source==='station') {q.setImperials([]);q.setStation({position:new THREE.Vector3(-5000,0,0),radius:4000,kind:'station'});}
+    const times=[];
+    for(let i=0;i<700&&times.length<6;i++) {
+      const before=q.volleys.length;q.defense.update(.05,{enabled:true,stationWave:3});
+      if(q.volleys.length>before) times.push(i*.05);
+    }
+    assert.equal(times.length,6,`${source} produces all three series`);
+    assert.ok(q.volleys.slice(0,6).every(v=>v.source===source&&v.shots===2));
+    for(const i of [0,2,4]) assert.ok(times[i+1]-times[i]>=.2&&times[i+1]-times[i]<=.5);
+    for(const i of [1,3]) assert.ok(times[i+1]-times[i]>=.8&&times[i+1]-times[i]<=1.6);
+  }
+});
+
+test('pending station salvos pause during presentations and are cancelled below wave three', () => {
+  const q=setup();q.setImperials([]);q.setStation({position:new THREE.Vector3(-5000,0,0),radius:4000,kind:'station'});
+  for(let i=0;i<400&&!q.volleys.length;i++)q.defense.update(.1,{enabled:true,stationWave:3});
+  assert.equal(q.volleys.length,1);
+  for(let i=0;i<100;i++)q.defense.update(.1,{enabled:true,stationWave:3,paused:true});
+  assert.equal(q.volleys.length,1);
+  q.defense.update(.1,{enabled:true,stationWave:2});
+  for(let i=0;i<30;i++)q.defense.update(.1,{enabled:true,stationWave:2});
+  assert.equal(q.volleys.length,1);
 });
 
 test('imperial cruiser can engage an allied wingman even when the player is out of range', () => {

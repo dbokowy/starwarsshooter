@@ -34,13 +34,25 @@ test('moving wingmen use swept collision against first-level cruiser fire', () =
   assert.deepEqual(f.hits,[ally]);
 });
 
-test('the first-level cruiser fires two paired volleys from distinct hull points', () => {
+test('the first-level cruiser fires three spaced series of two paired volleys', () => {
   const f=setup(),events=[]; f.attack.onVolley = event => events.push(event);
-  for(let i=0;i<600 && events.length<2;i++) f.attack.update(.05,{enabled:true,previousPlayerPosition:f.player.position});
-  assert.equal(events.length,2);
+  for(let i=0;i<700 && events.length<6;i++) f.attack.update(.05,{enabled:true,previousPlayerPosition:f.player.position});
+  assert.equal(events.length,6);
   assert.ok(events.every(e=>e.shots.length===2),'each volley contains two bolts');
-  assert.ok(events[1].time-events[0].time>=.2 && events[1].time-events[0].time<=.5,'second pair follows promptly');
+  for (const i of [0,2,4]) assert.ok(events[i+1].time-events[i].time>=.2 && events[i+1].time-events[i].time<=.5,'second pair follows promptly');
+  for (const i of [1,3]) assert.ok(events[i+1].time-events[i].time>=.8 && events[i+1].time-events[i].time<=1.6,'the next series follows after a pause');
   assert.ok(events[0].shots.every(a=>events[1].shots.every(b=>a.start.distanceTo(b.start)>1)),'the second volley has different muzzles');
+});
+
+test('a pending cruiser barrage pauses during presentation and is cancelled when disabled', () => {
+  const f=setup(),events=[];f.attack.onVolley=event=>events.push(event);
+  for(let i=0;i<600&&!events.length;i++)f.attack.update(.05,{enabled:true});
+  assert.equal(events.length,1);
+  for(let i=0;i<100;i++)f.attack.update(.1,{enabled:true,paused:true});
+  assert.equal(events.length,1);
+  f.attack.update(.1,{enabled:false});
+  for(let i=0;i<30;i++)f.attack.update(.1,{enabled:true});
+  assert.equal(events.length,1,'no delayed salvos survive reset');
 });
 
 test('cruiser shots are sparse, originate on its hull, and travel without homing', () => {
@@ -52,7 +64,7 @@ test('cruiser shots are sparse, originate on its hull, and travel without homing
   assert.ok(shot.target.distanceTo(f.player.position) >= 60, 'most shots deliberately aim well away from the player');
   const direction=shot.direction.clone(); f.player.position.x += 120; f.attack.update(.1,{enabled:true,previousPlayerPosition:f.player.position});
   assert.ok(shot.direction.equals(direction),'the projectile does not track the player');
-  assert.equal(f.attack.group.children.length,4,'four reusable projectiles');
+  assert.equal(f.attack.group.children.length,12,'the entire burst uses a bounded reusable pool');
   assert.ok(f.attack.group.children.every(node=>node.children.length===2),'each projectile has a core and glow');
 });
 

@@ -10,7 +10,7 @@ export function createCapitalDefense({ scene, getImperials, getRebels, getFighte
     core: new THREE.MeshBasicMaterial({ color: colors[faction], fog:false, toneMapped:false }),
     glow: new THREE.MeshBasicMaterial({ color: glowColors[faction], fog:false, toneMapped:false, transparent:true, opacity:.33, depthWrite:false, blending:THREE.AdditiveBlending })
   }]));
-  const shots = Array.from({length: 24}, () => {
+  const shots = Array.from({length: 72}, () => {
     const node = new THREE.Group();
     const core = new THREE.Mesh(geometry, materials.imperial.core), glow = new THREE.Mesh(glowGeometry, materials.imperial.glow);
     node.add(glow, core); node.visible=false; group.add(node);
@@ -37,6 +37,7 @@ export function createCapitalDefense({ scene, getImperials, getRebels, getFighte
       .normalize().multiplyScalar(source.radius).add(source.position);
   }
   function pair(source, point, faction, salvo) {
+    if(shots.filter(shot=>!shot.active).length<2)return 0;
     let count=0;
     for (let i=0;i<2;i++) {
       const shot=shots.find(s=>!s.active); if(!shot)break;
@@ -53,7 +54,7 @@ export function createCapitalDefense({ scene, getImperials, getRebels, getFighte
   }
   function fireAt(source, point, faction) {
     if(!pair(source,point,faction,0))return false;
-    pending.push({source, point:point.clone(), faction, wait:.32});return true;
+    pending.push({source, point:point.clone(), faction, wait:.32, next:1});return true;
   }
   function inRange(source, craft) { return craft.root.position.distanceTo(source.position) <= source.size*.5+1800; }
   function pickTarget(source, faction, fighters) {
@@ -83,7 +84,11 @@ export function createCapitalDefense({ scene, getImperials, getRebels, getFighte
     const station=imperialEnabled && stationWave>=3 ? getStation() : null;
     const sources=[...(imperialEnabled ? getImperials() : []).map(ship=>({ship,faction:'imperial'})),...getRebels().map(ship=>({ship,faction:'rebel'})),...(station?[{ship:station,faction:'imperial'}]:[])];
     for(const source of states.keys())if(source.kind==='station' && source!==station)states.delete(source);
-    for(let i=pending.length-1;i>=0;i--){const volley=pending[i];if((!imperialEnabled && volley.faction==='imperial') || (volley.source.kind==='station' && volley.source!==station)){pending.splice(i,1);continue;}volley.wait-=dt;if(volley.wait<=0){pair(volley.source,volley.point,volley.faction,1);pending.splice(i,1);}}
+    for(let i=pending.length-1;i>=0;i--){const volley=pending[i];if((!imperialEnabled && volley.faction==='imperial') || (volley.source.kind==='station' && volley.source!==station)){pending.splice(i,1);continue;}volley.wait-=dt;if(volley.wait<=0){
+      if(pair(volley.source,volley.point,volley.faction,volley.next%2)===2){
+        volley.next++;if(volley.next>=6)pending.splice(i,1);else volley.wait=volley.next%2?.32:1.15;
+      }else volley.wait=.1;
+    }}
     for(const {ship,faction} of sources){
       const target=pickTarget(ship,faction,fighters);if(!target){states.delete(ship);continue;}
       let state=states.get(ship);if(!state){state={wait:ship.kind==='station'?stationInterval(stationWave):2+random()*3};states.set(ship,state);}
