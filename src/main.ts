@@ -14,7 +14,7 @@ import { createCapitalDefense } from './capital-defense.js';
 import { createSpaceDust, createStarfield, createSun, loadEnvironment, loadStarDestroyer, setupLights } from './environment.js';
 import { setEnvironmentLightingLevel } from './environment-lighting.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { nextEncounter, levelTwoWave, debugWave, FIRST_WAVE_DELAY_MS, ALLY_REINFORCEMENT_LEAD_MS, reinforcementDelay, presentationTypes, presentationBlend, enemyPresentationCaption, createLives, resultRetryLevel, cruiserWaveUnlocked, deathStarWaveUnlocked } from './level-flow.js';
+import { nextEncounter, levelTwoWave, debugWave, FIRST_WAVE_DELAY_MS, ALLY_REINFORCEMENT_LEAD_MS, reinforcementDelay, presentationTypes, presentationBlend, enemyPresentationCaption, createLives, resultRetryLevel, cruiserWaveUnlocked, deathStarWaveUnlocked, levelTwoImperialFireUnlocked } from './level-flow.js';
 import { carryFlightCamera, FLIGHT_CAMERA_NEAR, flightCameraBlend, mobileFlightFov, moveFlightTowardBackdrop, resetFlightView } from './level-view.js';
 import { createLevelIntro, firstLevelStartQuaternion } from './level-intro.js';
 import { getLevelTwoLoadingTip, LEVEL_TWO_MIN_LOADING_MS, prepareLevelAssets } from './level-loading.js';
@@ -862,7 +862,7 @@ function update() {
   });
   capitalDefense.update(delta, {
     enabled: level === 2 && gameStarted && !player.isDestroyed() && !freeFlight && !respawnGrace && (!resultModal || resultModal.classList.contains('hidden')),
-    paused: arrivalControlLocked, imperialEnabled: enemyFireEnabled, stationWave: level === 2 ? activeWave : 0
+    paused: arrivalControlLocked, imperialEnabled: enemyFireEnabled && levelTwoImperialFireUnlocked(level, activeWave), stationWave: level === 2 ? activeWave : 0
   });
   if (level === 1) {
     if (!arrivalControlLocked) {

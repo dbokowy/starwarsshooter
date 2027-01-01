@@ -22,6 +22,10 @@ export function deathStarWaveUnlocked(level, activeWave) {
   return level === 2 && activeWave >= 3;
 }
 
+export function levelTwoImperialFireUnlocked(level, activeWave) {
+  return level === 2 && activeWave >= 3;
+}
+
 /** A defeat retries its map; starting again after victory begins a new campaign. */
 export function resultRetryLevel(level, isLoss) {
   return isLoss && level === 2 ? 2 : 1;
@@ -58,7 +62,10 @@ export function enemyPresentationCaption({ type, now, until, followingWave, play
 const LEVEL_TWO_WAVES = [
   { fighters: 3, interceptors: 1, includeAlpha: false },
   { fighters: 3, interceptors: 2, includeAlpha: false },
-  { fighters: 5, interceptors: 3, includeAlpha: false },
+  { fighters: 4, interceptors: 2, includeAlpha: false },
+  { fighters: 4, interceptors: 3, includeAlpha: false },
+  // The Advanced replaces one fighter in buildSpawnList: four patrols remain.
+  { fighters: 5, interceptors: 3, includeAlpha: true },
   { fighters: 4, interceptors: 2, includeAlpha: false, includeShuttle: true }
 ];
 

@@ -20,8 +20,9 @@ test('debug refill restores two torpedoes only for a living player on level two'
 test('direct wave selection uses the real compositions for both levels', () => {
   assert.deepEqual(debugWave(1, 1), { fighters: 1, interceptors: 0, includeAlpha: false, includeShuttle: false });
   assert.deepEqual(debugWave(1, 6), { fighters: 0, interceptors: 2, includeAlpha: true, includeShuttle: false });
-  assert.deepEqual(debugWave(2, 4), { fighters: 4, interceptors: 2, includeAlpha: false, includeShuttle: true });
-  assert.equal(debugWave(2, 5), null);
+  assert.deepEqual(debugWave(2, 5), { fighters: 5, interceptors: 3, includeAlpha: true, includeShuttle: false });
+  assert.deepEqual(debugWave(2, 6), { fighters: 4, interceptors: 2, includeAlpha: false, includeShuttle: true });
+  assert.equal(debugWave(2, 7), null);
   assert.equal(debugWave(1, 1.5), null);
 });
 

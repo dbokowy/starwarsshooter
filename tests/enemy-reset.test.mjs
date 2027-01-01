@@ -332,9 +332,12 @@ test('all level-two waves approach with visible spacing, including after the lea
     for (const playerPosition of [new THREE.Vector3(0, -600, -2833), new THREE.Vector3(2400, 800, -3100)]) {
       player.root.position.copy(playerPosition);
       const direction = playerPosition.clone().sub(station.center).normalize();
-      for (let wave = 1; wave <= 4; wave++) {
+      for (let wave = 1; wave <= 6; wave++) {
         const encounter = levelTwoWave(wave);
         await squad.reset(encounter.fighters, player, undefined, encounter.interceptors, encounter.includeAlpha, EnemyType.Patrol, true, station, encounter.includeShuttle ?? false);
+        const expected = [[3,1,0,0],[3,2,0,0],[4,2,0,0],[4,3,0,0],[4,3,1,0],[4,2,2,1]][wave-1];
+        for (const [index,type] of [EnemyType.Patrol,EnemyType.Interceptor,EnemyType.AlphaWing,EnemyType.Shuttle].entries())
+          assert.equal(squad.enemies.filter(enemy=>enemy.type===type).length,expected[index],`wave ${wave} contains the intended ${type} count`);
         const verifySpacing = () => {
           for (let i = 0; i < squad.enemies.length; i++) for (let j = i + 1; j < squad.enemies.length; j++) {
             const separation = squad.enemies[i].root.position.clone().sub(squad.enemies[j].root.position);
@@ -345,7 +348,7 @@ test('all level-two waves approach with visible spacing, including after the lea
         verifySpacing();
         const stepDuration = squad.enemies[0].approachDuration * .95 / 24;
         for (let step = 0; step < 24; step++) {
-          if (step === 10 && wave === 4) { scene.remove(squad.enemies[0].root); squad.enemies.shift(); }
+          if (step === 10 && wave === 6) { scene.remove(squad.enemies[0].root); squad.enemies.shift(); }
           for (let i = squad.enemies.length - 1; i >= 0; i--) squad.updateMovement(squad.enemies[i], stepDuration, player.root.position, [], false, true);
           verifySpacing();
         }

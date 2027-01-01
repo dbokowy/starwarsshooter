@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createCapitalDefense } from '../src/capital-defense.js';
+import { levelTwoImperialFireUnlocked } from '../src/level-flow.js';
 
 const fighter = (x, faction) => { const root = new THREE.Object3D(); root.position.x = x; return { root, radius: 8, faction }; };
 function setup({ random = () => .5, obstacle = () => null } = {}) {
@@ -129,4 +130,17 @@ test('enemy-fire debug switch suppresses imperial shots while rebel defense rema
   for(let i=0;i<75;i++)q.defense.update(.1,{enabled:true,imperialEnabled:false});
   assert.ok(q.volleys.some(v=>v.faction==='rebel'));
   assert.ok(q.volleys.every(v=>v.faction==='rebel'));
+});
+
+test('imperial defense unlocks at wave three while rebel defense works from wave one', () => {
+  const q=setup();q.setRebels([q.rebel]);q.setFighters([q.player,q.foe]);
+  for (const wave of [1,2]) {
+    q.volleys.length=0;
+    for(let i=0;i<300;i++)q.defense.update(.1,{enabled:true,imperialEnabled:levelTwoImperialFireUnlocked(2,wave),stationWave:wave});
+    assert.ok(q.volleys.some(v=>v.faction==='rebel'));
+    assert.ok(q.volleys.every(v=>v.faction==='rebel'));
+  }
+  q.volleys.length=0;
+  for(let i=0;i<100;i++)q.defense.update(.1,{enabled:true,imperialEnabled:levelTwoImperialFireUnlocked(2,3),stationWave:3});
+  assert.ok(q.volleys.some(v=>v.faction==='imperial' && v.source==='cruiser'));
 });

@@ -16,6 +16,11 @@ test('Death Star fire is unlocked only after the third level-two wave has actual
   for (const activeWave of [3, 4]) assert.equal(levelFlow.deathStarWaveUnlocked(2, activeWave), true);
   assert.equal(levelFlow.deathStarWaveUnlocked(1, 6), false);
 });
+test('level-two imperial cruiser gameplay fire starts at wave three without affecting level one', () => {
+  for (const wave of [0,1,2]) assert.equal(levelFlow.levelTwoImperialFireUnlocked(2,wave),false);
+  for (const wave of [3,4,5,6]) assert.equal(levelFlow.levelTwoImperialFireUnlocked(2,wave),true);
+  assert.equal(levelFlow.levelTwoImperialFireUnlocked(1,6),false);
+});
 import * as flow from '../src/level-flow.js';
 
 test('retry after a loss restarts the current map while victory restarts the campaign', () => {
@@ -55,16 +60,16 @@ test('level one progresses through six waves then enters level two', () => {
   assert.deepEqual(nextEncounter(1, 5), { level: 1, wave: 6 });
   assert.deepEqual(nextEncounter(1, 6), { level: 2, wave: 1 });
 });
-test('level two progresses through four increasingly challenging waves', () => {
-  assert.deepEqual(nextEncounter(2, 1), { level: 2, wave: 2 });
-  assert.deepEqual(nextEncounter(2, 2), { level: 2, wave: 3 });
-  assert.deepEqual(nextEncounter(2, 3), { level: 2, wave: 4 });
-  assert.equal(nextEncounter(2, 4), null);
+test('level two progresses through six increasingly challenging waves before victory', () => {
+  for(let wave=1;wave<6;wave++) assert.deepEqual(nextEncounter(2,wave), {level:2,wave:wave+1});
+  assert.equal(nextEncounter(2, 6), null);
   assert.deepEqual(levelTwoWave(1), { fighters: 3, interceptors: 1, includeAlpha: false });
   assert.deepEqual(levelTwoWave(2), { fighters: 3, interceptors: 2, includeAlpha: false });
-  assert.deepEqual(levelTwoWave(3), { fighters: 5, interceptors: 3, includeAlpha: false });
-  assert.deepEqual(levelTwoWave(4), { fighters: 4, interceptors: 2, includeAlpha: false, includeShuttle: true });
-  assert.equal(levelTwoWave(5), null);
+  assert.deepEqual(levelTwoWave(3), { fighters: 4, interceptors: 2, includeAlpha: false });
+  assert.deepEqual(levelTwoWave(4), { fighters: 4, interceptors: 3, includeAlpha: false });
+  assert.deepEqual(levelTwoWave(5), { fighters: 5, interceptors: 3, includeAlpha: true });
+  assert.deepEqual(levelTwoWave(6), { fighters: 4, interceptors: 2, includeAlpha: false, includeShuttle: true });
+  assert.equal(levelTwoWave(7), null);
 });
 test('forced wave stays on the current level', () => {
   assert.deepEqual(nextEncounter(1, 6, 2), { level: 1, wave: 2 });

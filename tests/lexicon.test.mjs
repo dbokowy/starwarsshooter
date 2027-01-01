@@ -9,6 +9,14 @@ test('opis turbo podaje czas zgodny z mechaniką gry', () => {
   assert.ok(entry.paragraphs.some(text => text.includes(`trwa ${TURBO_DURATION} sekund`)));
 });
 
+test('level-two lexicon describes all six waves and the final shuttle', () => {
+  const waves=LEXICON_ENTRIES.find(entry=>entry.id==='waves');
+  assert.equal(waves.stats.length,6);
+  assert.match(waves.stats[4],/4 TIE\/ln.*3 Interceptory.*1 Advanced/);
+  assert.match(waves.stats[5],/Lambda.*2 Advanced.*4 TIE\/ln.*2 Interceptory/);
+  assert.match(LEXICON_ENTRIES.find(entry=>entry.id==='lambda').paragraphs.join(' '),/szóstej fali/);
+});
+
 test('encyklopedia obejmuje statki i kluczowe mechaniki obecne w grze', () => {
   const ids = new Set(LEXICON_ENTRIES.map(entry => entry.id));
   for (const id of ['xwing','wingmen','tie-fighter','tie-ln','tie-in','tie-advanced','lambda','imperial-destroyers','venator','frigate','flight','waves','weapons','torpedoes','pickups','terrain','death-star','wreck','capital-battle']) assert.ok(ids.has(id), `Brakuje hasła ${id}`);
