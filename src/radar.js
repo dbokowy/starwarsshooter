@@ -13,11 +13,26 @@ export function projectRadarContact(origin, forward, target, range) {
   return { x: x || 0, y: y || 0, edge };
 }
 
+// Prefer the main group over an isolated contact arriving from the far side of the map.
+export function radarTargetRange(origin, roots) {
+  const distances = roots.map(root => Math.hypot(root.position.x - origin.x, root.position.z - origin.z))
+    .filter(Number.isFinite).sort((a, b) => a - b);
+  if (!distances.length) return 600;
+  const typicalFarthest = distances[Math.floor((distances.length - 1) * .75)];
+  return Math.max(300, Math.min(2500, typicalFarthest * 1.2));
+}
+
+export function smoothRadarRange(current, target, delta) {
+  const seconds = target > current ? .6 : 1.2;
+  return current + (target - current) * (1 - Math.exp(-Math.max(0, delta) / seconds));
+}
+
 export function createRadar(element) {
   const group = element?.querySelector('[data-radar-contacts]');
   const pools = { ally: [], enemy: [] };
   const forward = new THREE.Vector3(0, 0, -1), lastHeading = { x: 0, z: -1 };
-  const range = 1000, radius = 65;
+  const radius = 65;
+  let range = 600;
   let lastUpdate = -Infinity;
 
   function renderContacts(type, roots, origin) {
@@ -47,7 +62,10 @@ export function createRadar(element) {
     update({ visible, player, allies, enemies, now }) {
       if (!element || !group) return;
       element.hidden = !visible;
-      if (!visible || now - lastUpdate < 50) return;
+      if (!visible) { lastUpdate = -Infinity; return; }
+      if (now - lastUpdate < 50) return;
+      const target = radarTargetRange(player.position, [...allies, ...enemies]);
+      range = Number.isFinite(lastUpdate) ? smoothRadarRange(range, target, (now - lastUpdate) / 1000) : target;
       lastUpdate = now;
       forward.set(0, 0, -1).applyQuaternion(player.quaternion);
       if (Math.hypot(forward.x, forward.z) > 1e-6) { lastHeading.x = forward.x; lastHeading.z = forward.z; }

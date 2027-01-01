@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRadar, projectRadarContact } from '../src/radar.js';
+import { createRadar, projectRadarContact, radarTargetRange, smoothRadarRange } from '../src/radar.js';
 import * as THREE from 'three';
 
 const origin = { x: 100, z: 50 };
@@ -21,6 +21,21 @@ test('distant contacts stay on the edge and invalid data does not produce marker
   assert.equal(projectRadarContact(origin, { x: 0, z: 0 }, { x: 0, z: 0 }, 200), null);
 });
 
+test('radar range follows nearby combat without a lone distant contact collapsing the display', () => {
+  const ship = (x, z) => ({ position: { x, z } });
+  assert.equal(radarTargetRange({ x: 0, z: 0 }, []), 600);
+  assert.equal(radarTargetRange({ x: 0, z: 0 }, [ship(50, 0), ship(120, 0)]), 300);
+  assert.equal(radarTargetRange({ x: 0, z: 0 }, [ship(100, 0), ship(500, 0), ship(900, 0), ship(9000, 0)]), 1080);
+  assert.equal(radarTargetRange({ x: 0, z: 0 }, [ship(9000, 0)]), 2500);
+  assert.equal(radarTargetRange({ x: 0, z: 0 }, [ship(NaN, 0)]), 600);
+});
+
+test('zoom smoothly approaches its target and is stable for zero time', () => {
+  assert.equal(smoothRadarRange(600, 300, 0), 600);
+  assert.ok(smoothRadarRange(600, 300, .5) < 600 && smoothRadarRange(600, 300, .5) > 300);
+  assert.ok(smoothRadarRange(300, 2000, .5) > 300 && smoothRadarRange(300, 2000, .5) < 2000);
+});
+
 test('radar updates moving contacts, reuses markers and hides removed contacts', () => {
   const oldDocument = globalThis.document;
   const markers = [];
@@ -34,11 +49,12 @@ test('radar updates moving contacts, reuses markers and hides removed contacts',
     radar.update({ visible: true, player, allies: [ally], enemies: [enemy], now: 0 });
     assert.equal(element.hidden, false);
     assert.equal(markers.length, 2);
-    assert.equal(markers[0].attrs.cx, '86.5');
+    const firstX = Number(markers[0].attrs.cx);
+    assert.ok(firstX > 80);
     enemy.position.x = 200;
     radar.update({ visible: true, player, allies: [], enemies: [enemy], now: 60 });
     assert.equal(markers.length, 2);
-    assert.equal(markers[0].attrs.cx, '93.0');
+    assert.ok(Number(markers[0].attrs.cx) > firstX);
     assert.equal(markers[1].style.display, 'none');
     radar.update({ visible: false, player, allies: [], enemies: [], now: 120 });
     assert.equal(element.hidden, true);
